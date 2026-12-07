@@ -6,6 +6,8 @@
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
 import { Event } from '../../../../../../base/common/event.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
+import { dirname } from '../../../../../../base/common/resources.js';
+import { readChatSurfaceMeta } from '../../../../../../platform/agentHost/common/meta/agentChatSurfaceMeta.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { Schemas } from '../../../../../../base/common/network.js';
@@ -176,6 +178,11 @@ export class AgentHostSessionListController extends Disposable implements IChatS
 			modifiedAt: now,
 		});
 		const metadata = withEphemeralSessionMeta(request._meta, request.isEphemeral ? true : undefined);
+		const inlineFolder = getInlineChatSessionFolder(metadata, this._workspaceContextService);
+		if (inlineFolder) {
+			this._newSessionFolderService.setFolder(resource, inlineFolder, { updateDefault: false });
+		}
+
 		if (metadata) {
 			this._provisional.setSessionCreationMetadata(item.resource, metadata);
 		}
@@ -495,4 +502,14 @@ export class AgentHostSessionListController extends Disposable implements IChatS
 		}
 		return Object.keys(result).length > 0 ? result : undefined;
 	}
+}
+
+/** Inline requests target the file's workspace, or its own directory in a folderless window. */
+export function getInlineChatSessionFolder(metadata: Record<string, unknown> | undefined, workspace: Pick<IWorkspaceContextService, 'getWorkspaceFolder'>): URI | undefined {
+	const surface = readChatSurfaceMeta({ _meta: metadata });
+	if (surface?.surface !== 'editorInline' || !surface.targetUri) {
+		return undefined;
+	}
+	const target = URI.parse(surface.targetUri);
+	return target.scheme === Schemas.file ? workspace.getWorkspaceFolder(target)?.uri ?? dirname(target) : undefined;
 }

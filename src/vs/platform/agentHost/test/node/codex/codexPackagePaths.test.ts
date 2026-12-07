@@ -4,16 +4,44 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { mkdir, realpath, rm, symlink, writeFile } from 'fs/promises';
+import { chmod, mkdir, realpath, rm, symlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join, relative } from '../../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { getRandomTestPath } from '../../../../../base/test/node/testUtils.js';
-import { codexBinaryTriple, codexPackageSuffix, resolveCodexBinaryPath, resolveCodexDevSdkRoot } from '../../../node/codex/codexSdk.js';
+import { codexBinaryTriple, codexPackageSuffix, resolveCodexBinaryPath, resolveCodexDevSdkRoot, resolveCodexLocalSdkRoot } from '../../../node/codex/codexSdk.js';
 
 suite('codex package paths', () => {
 
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('discovers a standalone Codex and falls back to the bundled runtime', async () => {
+		const home = getRandomTestPath(tmpdir(), 'vscode-codex-local', 'home');
+		const root = join(home, '.codex', 'packages', 'standalone', 'current');
+		const binaryName = process.platform === 'win32' ? 'codex.exe' : 'codex';
+		try {
+			assert.strictEqual(await resolveCodexLocalSdkRoot(home, async () => '/bundled'), '/bundled');
+			await mkdir(join(root, 'bin'), { recursive: true });
+			await writeFile(join(root, 'bin', binaryName), 'binary');
+			await chmod(join(root, 'bin', binaryName), 0o755);
+			assert.strictEqual(await resolveCodexLocalSdkRoot(home, async () => '/bundled'), root);
+			assert.strictEqual(await resolveCodexBinaryPath(root, 'darwin-arm64', 'aarch64-apple-darwin'), await realpath(join(root, 'bin', binaryName)));
+		} finally {
+			await rm(home, { recursive: true, force: true });
+		}
+	});
+
+	test('resolves a packaged runtime outside Electron ASAR', async () => {
+		const root = getRandomTestPath(tmpdir(), 'vscode-codex-asar', 'app');
+		const binary = join(root, 'node_modules.asar.unpacked', '@openai', 'codex-darwin-arm64', 'vendor', 'aarch64-apple-darwin', 'bin', 'codex');
+		try {
+			await mkdir(join(binary, '..'), { recursive: true });
+			await writeFile(binary, 'binary');
+			assert.strictEqual(await resolveCodexBinaryPath(root, 'darwin-arm64', 'aarch64-apple-darwin', 'darwin'), await realpath(binary));
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
 
 	suite('codexPackageSuffix', () => {
 

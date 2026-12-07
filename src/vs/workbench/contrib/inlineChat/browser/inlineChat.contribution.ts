@@ -16,7 +16,8 @@ import { IInlineChatSessionResolver, InlineChatSessionResolver } from './inlineC
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { InlineChatAccessibilityHelp } from './inlineChatAccessibilityHelp.js';
 import { InlineChatDefaultModel } from './inlineChatDefaultModel.js';
-import { SelectInlineChatAgentAction, StartCodexInlineChatAction, SignInToInlineCodexAction } from './inlineChatAgentActions.js';
+import { IInlineCodexSetupService, InlineCodexSetupService } from './inlineCodexSetup.js';
+import { ConnectInlineCodexAction, SelectInlineChatAgentAction, StartCodexInlineChatAction, SignInToInlineCodexAction } from './inlineChatAgentActions.js';
 
 registerEditorContribution(InlineChatController.ID, InlineChatController, EditorContributionInstantiation.Eager); // EAGER because of notebook dispose/create of editors
 
@@ -50,3 +51,6 @@ AccessibleViewRegistry.register(new InlineChatAccessibilityHelp());
 registerAction2(SelectInlineChatAgentAction);
 registerAction2(StartCodexInlineChatAction);
 registerAction2(SignInToInlineCodexAction);
+
+registerSingleton(IInlineCodexSetupService, InlineCodexSetupService, InstantiationType.Delayed);
+registerAction2(ConnectInlineCodexAction);

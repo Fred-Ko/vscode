@@ -25,6 +25,8 @@ import { ISelection, Selection } from '../../../../editor/common/core/selection.
 import { IEditorContribution } from '../../../../editor/common/editorCommon.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { IMarkerDecorationsService } from '../../../../editor/common/services/markerDecorations.js';
+import { IInlineCodexSetupService } from './inlineCodexSetup.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { SessionType } from '../../chat/common/chatSessionsService.js';
 import { localize } from '../../../../nls.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
@@ -646,7 +648,7 @@ export class InlineChatController implements IEditorContribution {
 		}
 
 		// Must remain un-awaited so the shared widget clears its submit guard before the replay submits.
-		void controller.run({ message, autoSend: true }).catch(onUnexpectedError);
+		void controller.run({ message, autoSend: !!message }).catch(onUnexpectedError);
 	}
 
 	#waitForSavedEditorController(resource: URI): Promise<InlineChatController | undefined> {
@@ -705,6 +707,21 @@ export class InlineChatController implements IEditorContribution {
 
 	async run(arg?: InlineChatRunOptions): Promise<boolean> {
 		assertType(this.#editor.hasModel());
+		const source = this.#editor.getModel().uri;
+		if (this.#configurationService.getValue<string>(InlineChatConfigKeys.Agent) === 'codex') {
+			if (source.scheme === Schemas.untitled) {
+				const dialogs = this.#instaService.invokeFunction(accessor => accessor.get(IDialogService));
+				const { confirmed } = await dialogs.confirm({ message: localize('codex.saveFirst', "파일을 저장하고 Codex로 수정할까요?"), primaryButton: localize('codex.saveContinue', "저장하고 계속") });
+				if (confirmed) {
+					await this.#untitledSaveHandler.handle(source, arg?.message ?? '');
+				}
+				return false;
+			}
+			const setup = this.#instaService.invokeFunction(accessor => accessor.get(IInlineCodexSetupService));
+			if (!await setup.connect()) {
+				return false;
+			}
+		}
 		this.#cancelPendingSession();
 		const uri = this.#editor.getModel().uri;
 
@@ -739,6 +756,7 @@ export class InlineChatController implements IEditorContribution {
 				}
 				return false;
 			}
+			this.#cancelPendingSessionAndHide();
 			throw error;
 		} finally {
 			if (this.#pendingSessionCts.value === sessionCts) {
