@@ -8,7 +8,7 @@ import { Schemas } from '../../../../base/common/network.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, MenuId } from '../../../../platform/actions/common/actions.js';
+import { Action2 } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -31,7 +31,6 @@ export class SelectInlineChatAgentAction extends Action2 {
 			title: localize2('selectInlineChatAgent', "인라인 채팅 에이전트 선택"),
 			f1: true,
 			precondition: canChooseAgent,
-			menu: { id: MenuId.EditorContext, group: '1_chat', order: 3.2, when: canStartCodex },
 		});
 	}
 
@@ -62,7 +61,6 @@ export class StartCodexInlineChatAction extends Action2 {
 			icon: Codicon.sparkle,
 			f1: true,
 			precondition: canStartCodex,
-			menu: { id: MenuId.EditorContext, group: '1_chat', order: 3.1, when: canStartCodex },
 		});
 	}
 
@@ -98,8 +96,7 @@ export class SignInToInlineCodexAction extends Action2 {
 
 export class ConnectInlineCodexAction extends Action2 {
 	constructor() {
-		super({ id: 'inlineChat.connectCodex', title: localize2('connectCodex', "Codex 연결"), f1: true, precondition: canUseAI,
-			menu: { id: MenuId.EditorContext, group: '1_chat', order: 3.3, when: canUseAI } });
+		super({ id: 'inlineChat.connectCodex', title: localize2('connectCodex', "Codex 연결"), f1: true, precondition: canUseAI });
 	}
 
 	async run(accessor: ServicesAccessor): Promise<void> {
