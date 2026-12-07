@@ -39,7 +39,7 @@ Linux에서는 `sha256sum --check SHA256SUMS`, macOS에서는 `shasum -a 256 --c
 
 ## 릴리즈 구성과 실패 처리
 
-빌드는 기존 VS Code의 플랫폼별 `vscode-darwin-arm64-min`, `vscode-linux-x64-min` 작업을 사용합니다. Linux 네이티브 모듈은 업스트림의 sysroot·컴파일러 설정으로 빌드합니다. Fedora RPM 정의는 `build/fork/code-oss.spec`에 분리하며, RPM의 자동 의존성 계산을 사용하고 앱에 포함된 라이브러리는 시스템 패키지 의존성에서 제외합니다. Fedora 컨테이너에서 RPM 설치와 `code-oss --version` 실행을 확인합니다.
+빌드는 기존 VS Code의 플랫폼별 `vscode-darwin-arm64-min`, `vscode-linux-x64-min` 작업을 사용합니다. Linux 네이티브 모듈은 업스트림의 sysroot·컴파일러 설정으로 빌드합니다. Fedora RPM 정의는 `build/fork/code-oss.spec`에 분리하며, RPM의 자동 의존성 계산을 사용하고 앱에 포함된 라이브러리는 시스템 패키지 의존성에서 제외합니다. 선택적인 Microsoft 네이티브 로그인 브로커의 Ubuntu 전용 바이너리는 RPM 자동 의존성 검사에서 제외합니다. 일반 앱 실행 의존성과 시스템 libcurl 요구는 유지합니다. Fedora 컨테이너에서 RPM 설치와 `code-oss --version` 실행을 확인합니다.
 
 두 플랫폼이 모두 성공해야 릴리즈를 공개합니다. 파일 업로드와 체크섬 생성이 끝날 때까지 초안 상태를 유지하며, 이미 공개한 같은 태그의 파일은 재실행으로 덮어쓰지 않습니다. 설치 스크립트와 두 패키지, 체크섬 파일을 함께 배포합니다. 실행 파일에는 빌드 대상 커밋이 기록됩니다.
 

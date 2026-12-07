@@ -7,11 +7,14 @@ URL: https://github.com/Fred-Ko/vscode
 Vendor: Fred-Ko
 Packager: Fred-Ko
 BuildArch: x86_64
-Requires: gtk3, nss, libxkbfile, libsecret, xdg-utils
+Requires: gtk3, nss, libxkbfile, libsecret, libcurl, ca-certificates, libX11-xcb, vulkan-loader, xdg-utils
 AutoReqProv: yes
 
 # 앱에 포함된 라이브러리는 시스템 패키지로 노출하거나 요구하지 않습니다.
 %global __provides_exclude_from ^/usr/share/code-oss/.*$
+# 네이티브 로그인 브로커는 선택 기능이며 업스트림 RPM도 의존성 검사 대상에서 제외합니다.
+# Ubuntu용 MSAL 내부 라이브러리를 Fedora 시스템 패키지로 요구하지 않습니다.
+%global __requires_exclude_from ^/usr/share/code-oss/resources/app/extensions/microsoft-authentication/dist/(libmsalruntime\.so|msal-node-runtime\.node)$
 %global __requires_exclude ^lib(EGL|GLESv2|vulkan|vk_swiftshader|ffmpeg)\.so.*$
 %global _build_id_links none
 %global __brp_strip %{nil}
