@@ -37,6 +37,8 @@ class SplitPaneContainer extends Disposable {
 	private readonly _splitViewDisposables = this._register(new DisposableStore());
 	private _children: SplitPane[] = [];
 	private _terminalToPane: Map<ITerminalInstance, SplitPane> = new Map();
+	private _paneZoom: { instance: ITerminalInstance; sizes: Map<ITerminalInstance, number> } | undefined;
+	get zoomedInstance(): ITerminalInstance | undefined { return this._paneZoom?.instance; }
 
 	private _onDidChange: Event<number | undefined> = Event.None;
 	get onDidChange(): Event<number | undefined> { return this._onDidChange; }
@@ -120,6 +122,11 @@ class SplitPaneContainer extends Disposable {
 	}
 
 	getPaneSize(instance: ITerminalInstance): number {
+		// Persist the normal layout, never the temporary zoomed layout.
+		const savedSize = this._paneZoom?.sizes.get(instance);
+		if (savedSize !== undefined) {
+			return savedSize;
+		}
 		const paneForInstance = this._terminalToPane.get(instance);
 		if (!paneForInstance) {
 			return 0;
@@ -127,6 +134,29 @@ class SplitPaneContainer extends Disposable {
 
 		const index = this._children.indexOf(paneForInstance);
 		return this._splitView.getViewSize(index);
+	}
+
+	setPaneZoom(instance: ITerminalInstance | undefined): boolean {
+		if (instance === this.zoomedInstance) {
+			return false;
+		}
+		if (instance && (!this._terminalToPane.has(instance) || this._children.length < 2)) {
+			return false;
+		}
+
+		const sizes = this._paneZoom?.sizes ?? new Map(this._children.map((child, index) => [child.instance, this._splitView.getViewSize(index)]));
+		this._paneZoom = instance ? { instance, sizes } : undefined;
+		this._withDisabledLayout(() => {
+			this._children.forEach((child, index) => this._splitView.setViewVisible(index, !instance || child.instance === instance));
+			if (!instance) {
+				const total = this._children.reduce((sum, child) => sum + (sizes.get(child.instance) ?? 0), 0);
+				if (total > 0) {
+					this.resizePanes(this._children.map(child => (sizes.get(child.instance) ?? 0) / total));
+				}
+			}
+		});
+		this.layout(this._width, this._height);
+		return true;
 	}
 
 	private _addChild(instance: ITerminalInstance, index: number): void {
@@ -155,7 +185,8 @@ class SplitPaneContainer extends Disposable {
 		if (index !== null) {
 			this._children.splice(index, 1);
 			this._terminalToPane.delete(instance);
-			this._splitView.removeView(index, Sizing.Distribute);
+			this._paneZoom?.sizes.delete(instance);
+			this._splitView.removeView(index, this._paneZoom ? undefined : Sizing.Distribute);
 			instance.detachFromElement();
 		}
 	}
@@ -188,7 +219,8 @@ class SplitPaneContainer extends Disposable {
 		this._withDisabledLayout(() => {
 			this._children.forEach(child => {
 				child.orientation = orientation;
-				this._splitView.addView(child, 1);
+				const size = this._paneZoom && child.instance !== this.zoomedInstance ? Sizing.Invisible(this._paneZoom.sizes.get(child.instance) ?? Constants.SplitPaneMinSize) : 1;
+				this._splitView.addView(child, size);
 			});
 		});
 	}
@@ -197,8 +229,11 @@ class SplitPaneContainer extends Disposable {
 		// Whenever manipulating views that are going to be changed immediately, disabling
 		// layout/resize events in the terminal prevent bad dimensions going to the pty.
 		this._children.forEach(c => c.instance.disableLayout = true);
-		innerFunction();
-		this._children.forEach(c => c.instance.disableLayout = false);
+		try {
+			innerFunction();
+		} finally {
+			this._children.forEach(c => c.instance.disableLayout = false);
+		}
 	}
 }
 
@@ -272,6 +307,9 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	readonly onDidChangeActiveInstance = this._onDidChangeActiveInstance.event;
 	private readonly _onPanelOrientationChanged = this._register(new Emitter<Orientation>());
 	readonly onPanelOrientationChanged = this._onPanelOrientationChanged.event;
+	private readonly _onDidChangePaneZoom = this._register(new Emitter<void>());
+	readonly onDidChangePaneZoom = this._onDidChangePaneZoom.event;
+	get isPaneZoomed(): boolean { return this._splitPaneContainer?.zoomedInstance !== undefined; }
 
 	constructor(
 		private _container: HTMLElement | undefined,
@@ -300,6 +338,7 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	}
 
 	addInstance(shellLaunchConfigOrInstance: IShellLaunchConfig | ITerminalInstance, parentTerminalId?: number): void {
+		this._restorePaneZoom();
 		let instance: ITerminalInstance;
 		// if a parent terminal is provided, find it
 		// otherwise, parent is the active terminal
@@ -325,6 +364,10 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	}
 
 	override dispose(): void {
+		for (const disposables of this._instanceDisposables.values()) {
+			dispose(disposables);
+		}
+		this._instanceDisposables.clear();
 		this._terminalInstances = [];
 		this._onInstancesChanged.fire();
 		this._splitPaneContainer?.dispose();
@@ -372,6 +415,8 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	}
 
 	removeInstance(instance: ITerminalInstance) {
+		// Explicit removal moves/detaches an instance; process exit uses _removeInstance directly.
+		this._restorePaneZoom();
 		this._removeInstance(instance);
 	}
 
@@ -379,6 +424,9 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 		const index = this._terminalInstances.indexOf(instance);
 		if (index === -1) {
 			return;
+		}
+		if (instance === this._splitPaneContainer?.zoomedInstance) {
+			this._restorePaneZoom();
 		}
 
 		const wasActiveInstance = instance === this.activeInstance;
@@ -420,6 +468,7 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 		if (hasInvalidInstance) {
 			return;
 		}
+		this._restorePaneZoom();
 		const insertIndex = position === 'before' ? index : index + 1;
 		this._terminalInstances.splice(insertIndex, 0, ...instances);
 		for (const item of instances) {
@@ -457,6 +506,9 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 		// Check for invalid value
 		if (index < 0 || index >= this._terminalInstances.length) {
 			return;
+		}
+		if (this.isPaneZoomed && this._terminalInstances[index] !== this._splitPaneContainer?.zoomedInstance) {
+			this._restorePaneZoom();
 		}
 
 		const oldActiveInstance = this.activeInstance;
@@ -520,10 +572,27 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 		if (this._groupElement) {
 			this._groupElement.style.display = visible ? '' : 'none';
 		}
-		this.terminalInstances.forEach(i => i.setVisible(visible));
+		const zoomedInstance = this._splitPaneContainer?.zoomedInstance;
+		this.terminalInstances.forEach(i => i.setVisible(visible && (!zoomedInstance || i === zoomedInstance)));
+	}
+
+	/** Expands the active pane or restores this group's normal split layout. */
+	togglePaneZoom(): void {
+		if (this._splitPaneContainer?.setPaneZoom(this.isPaneZoomed ? undefined : this.activeInstance)) {
+			this.setVisible(this._visible);
+			this._onDidChangePaneZoom.fire();
+		}
+	}
+
+	/** Restores the split layout without changing the selected instance. */
+	private _restorePaneZoom(): void {
+		if (this.isPaneZoomed) {
+			this.togglePaneZoom();
+		}
 	}
 
 	split(shellLaunchConfig: IShellLaunchConfig): ITerminalInstance {
+		this._restorePaneZoom();
 		const instance = this._terminalInstanceService.createInstance(shellLaunchConfig, TerminalLocation.Panel);
 		this.addInstance(instance, shellLaunchConfig.parentTerminalId);
 		this._setActiveInstance(instance);
@@ -583,6 +652,7 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	}
 
 	resizePane(direction: Direction): void {
+		this._restorePaneZoom();
 		if (!this._splitPaneContainer) {
 			return;
 		}
@@ -624,6 +694,7 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	}
 
 	resizePanes(relativeSizes: number[]): void {
+		this._restorePaneZoom();
 		if (!this._splitPaneContainer) {
 			this._initialRelativeSizes = relativeSizes;
 			return;
