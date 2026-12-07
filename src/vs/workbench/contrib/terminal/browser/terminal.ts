@@ -398,6 +398,8 @@ export interface IMarkTracker {
 }
 
 export interface ITerminalGroup {
+	readonly isPaneZoomed: boolean;
+	readonly onDidChangePaneZoom: Event<void>;
 	activeInstance: ITerminalInstance | undefined;
 	terminalInstances: ITerminalInstance[];
 	title: string;
@@ -409,6 +411,7 @@ export interface ITerminalGroup {
 	readonly onPanelOrientationChanged: Event<Orientation>;
 
 	focusPreviousPane(): void;
+	togglePaneZoom(): void;
 	focusNextPane(): void;
 	resizePane(direction: Direction): void;
 	resizePanes(relativeSizes: number[]): void;

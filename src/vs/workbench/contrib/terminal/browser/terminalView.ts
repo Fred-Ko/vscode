@@ -250,6 +250,14 @@ export class TerminalViewPane extends ViewPane {
 
 	override createActionViewItem(action: Action, options: IBaseActionViewItemOptions): IActionViewItem | undefined {
 		switch (action.id) {
+			case TerminalCommandId.TogglePaneZoom: {
+				if (action instanceof MenuItemAction) {
+					const item = this._instantiationService.createInstance(MenuEntryActionViewItem, action, { ...options, keybindingNotRenderedWithLabel: true });
+					this._actionDisposables.set(action.id, item);
+					return item;
+				}
+				break;
+			}
 			case TerminalCommandId.Split: {
 				// Split needs to be special cased to force splitting within the panel, not the editor
 				const that = this;

@@ -22,6 +22,8 @@ import { TERMINAL_VIEW_ID } from '../common/terminal.js';
 import { TerminalContextKeys } from '../common/terminalContextKey.js';
 import { asArray } from '../../../../base/common/arrays.js';
 import type { SingleOrMany } from '../../../../base/common/types.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { localize } from '../../../../nls.js';
 
 export class TerminalGroupService extends Disposable implements ITerminalGroupService {
 	declare _serviceBrand: undefined;
@@ -60,6 +62,7 @@ export class TerminalGroupService extends Disposable implements ITerminalGroupSe
 
 	private readonly _onDidChangePanelOrientation = this._register(new Emitter<Orientation>());
 	readonly onDidChangePanelOrientation = this._onDidChangePanelOrientation.event;
+	private readonly _onDidChangePaneZoom = this._register(new Emitter<void>());
 
 	constructor(
 		@IContextKeyService private _contextKeyService: IContextKeyService,
@@ -72,6 +75,19 @@ export class TerminalGroupService extends Disposable implements ITerminalGroupSe
 
 		const terminalGroupCountContextKey = TerminalContextKeys.groupCount.bindTo(this._contextKeyService);
 		this._register(Event.runAndSubscribe(this.onDidChangeGroups, () => terminalGroupCountContextKey.set(this.groups.length)));
+		const paneZoomed = TerminalContextKeys.paneZoomed.bindTo(this._contextKeyService);
+		const paneZoomAvailable = TerminalContextKeys.paneZoomAvailable.bindTo(this._contextKeyService);
+		this._register(Event.runAndSubscribe(Event.any(this.onDidChangeActiveGroup, this.onDidChangeInstances, this._onDidChangePaneZoom.event), () => {
+			paneZoomed.set(this.activeGroup?.isPaneZoomed ?? false);
+			paneZoomAvailable.set(!!this.activeGroup && (this.activeGroup.isPaneZoomed || this.activeGroup.terminalInstances.length > 1));
+		}));
+		this._register(this._onDidChangePaneZoom.event(() => {
+			if (this._viewsService.isViewVisible(TERMINAL_VIEW_ID)) {
+				status(this.activeGroup?.isPaneZoomed
+					? localize('terminalPaneZoomedAnnouncement', "현재 터미널을 확대했습니다. 나머지 분할 터미널은 계속 실행 중입니다.")
+					: localize('terminalPaneRestoredAnnouncement', "터미널 분할 배치를 복원했습니다."));
+			}
+		}));
 
 		const splitTerminalActiveContextKey = TerminalContextKeys.splitTerminalActive.bindTo(this._contextKeyService);
 		this._register(Event.runAndSubscribe(this.onDidFocusInstance, () => {
@@ -168,6 +184,11 @@ export class TerminalGroupService extends Disposable implements ITerminalGroupSe
 		group.addDisposable(Event.forward(group.onDidChangeInstanceCapability, this._onDidChangeInstanceCapability));
 		group.addDisposable(Event.forward(group.onInstancesChanged, this._onDidChangeInstances));
 		group.addDisposable(Event.forward(group.onDisposed, this._onDidDisposeGroup));
+		group.addDisposable(group.onDidChangePaneZoom(() => {
+			if (group === this.activeGroup) {
+				this._onDidChangePaneZoom.fire();
+			}
+		}));
 		group.addDisposable(group.onDidChangeActiveInstance(e => {
 			if (group === this.activeGroup) {
 				this._onDidChangeActiveInstance.fire(e);

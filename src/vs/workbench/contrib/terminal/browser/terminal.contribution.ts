@@ -46,6 +46,8 @@ import { setupTerminalMenus } from './terminalMenus.js';
 import { TerminalProfileService } from './terminalProfileService.js';
 import { TerminalService } from './terminalService.js';
 import { TerminalUnattendedRestartParticipant } from './terminalUnattendedRestart.js';
+import { registerTerminalPaneLayoutActions } from './terminalPaneLayoutActions.js';
+import { registerTerminalPaneZoomAction } from './terminalPaneZoomActions.js';
 import { TerminalViewPane } from './terminalView.js';
 import { AgentHostTerminalService, IAgentHostTerminalService } from './agentHostTerminalService.js';
 
@@ -137,6 +139,8 @@ Registry.as<IViewsRegistry>(ViewContainerExtensions.ViewsRegistry).registerViews
 }], VIEW_CONTAINER);
 
 registerTerminalActions();
+registerTerminalPaneZoomAction();
+registerTerminalPaneLayoutActions();
 
 setupTerminalCommands();
 

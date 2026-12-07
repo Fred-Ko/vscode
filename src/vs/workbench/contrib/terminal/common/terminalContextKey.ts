@@ -38,6 +38,8 @@ export const enum TerminalContextKeyStrings {
 	TabsSingularSelection = 'terminalTabsSingularSelection',
 	SplitTerminal = 'terminalSplitTerminal',
 	SplitPaneActive = 'terminalSplitPaneActive',
+	PaneZoomed = 'terminalPaneZoomed',
+	PaneZoomAvailable = 'terminalPaneZoomAvailable',
 	ShellType = 'terminalShellType',
 	InTerminalRunCommandPicker = 'inTerminalRunCommandPicker',
 	TerminalShellIntegrationEnabled = 'terminalShellIntegrationEnabled',
@@ -45,6 +47,11 @@ export const enum TerminalContextKeyStrings {
 }
 
 export namespace TerminalContextKeys {
+	/** Whether the active panel terminal group is showing a single zoomed pane. */
+	export const paneZoomed = new RawContextKey<boolean>(TerminalContextKeyStrings.PaneZoomed, false, localize('terminalPaneZoomed', "현재 패널 터미널 그룹이 개별 확대 상태인지 여부입니다."));
+	/** Whether the active panel terminal group can be zoomed or restored. */
+	export const paneZoomAvailable = new RawContextKey<boolean>(TerminalContextKeyStrings.PaneZoomAvailable, false, localize('terminalPaneZoomAvailable', "현재 패널 터미널 그룹을 확대하거나 복원할 수 있는지 여부입니다."));
+
 	/** Whether there is at least one opened terminal. */
 	export const isOpen = new RawContextKey<boolean>(TerminalContextKeyStrings.IsOpen, false, true);
 

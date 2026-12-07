@@ -11,6 +11,7 @@ import { ShellIntegrationStatus, TerminalSettingId, WindowsShellType } from '../
 import { AccessibilityCommandId } from '../../../accessibility/common/accessibilityCommands.js';
 import { ITerminalInstance, IXtermTerminal } from '../../../terminal/browser/terminal.js';
 import { TerminalCommandId } from '../../../terminal/common/terminal.js';
+import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey.js';
 import type { Terminal } from '@xterm/xterm';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TerminalAccessibilitySettingId } from '../common/terminalAccessibilityConfiguration.js';
@@ -71,6 +72,10 @@ export class TerminalAccessibilityHelpProvider extends Disposable implements IAc
 					? localize('customizeSeparate', "A terminal tab's VS Code context menu has Change Color and Change Icon items. Right Arrow or Enter on one opens its choices beside the menu: color swatches, or a searchable icon grid. Choices apply immediately, Reset to Default clears only that property, and Escape returns to the menu. Use Rename... on a focused tab<keybinding:{0}> to change the name. Native menu items and the Terminal: Change Color and Terminal: Change Icon commands open the same choices on their own, and Escape closes them.", TerminalCommandId.RenameActiveTab)
 					: localize('customizeCombined', "A terminal tab's VS Code context menu has an Appearance item. Right Arrow or Enter on it opens a Color row and an Icon row beside the menu; Up and Down Arrow move between the rows and Left and Right Arrow within a row. Choices apply immediately. Each row ends with Reset to Default, which clears only that property, and the Icon row with More Icons, which shows a searchable icon grid. Escape returns to the menu. Use Rename... on a focused tab<keybinding:{0}> to change the name. Native menu items and the Terminal: Change Color and Terminal: Change Icon commands open the same choices on their own, and Escape closes them.", TerminalCommandId.RenameActiveTab),
 		];
+
+		if (!TerminalContextKeys.terminalEditorActive.getValue(this._contextKeyService)) {
+			content.push(localize('terminalPaneZoomHelp', '현재 터미널 확대/복원 명령<keybinding:{0}>으로 선택한 분할만 크게 보거나 원래 배치로 돌아갈 수 있습니다. 숨겨진 분할로 포커스를 이동하면 확대가 해제됩니다.', TerminalCommandId.TogglePaneZoom));
+		}
 
 		if (!this._configurationService.getValue(TerminalAccessibilitySettingId.AccessibleViewFocusOnCommandExecution)) {
 			content.push(localize('focusViewOnExecution', 'Enable `terminal.integrated.accessibleViewFocusOnCommandExecution` to automatically focus the terminal accessible view when a command is executed in the terminal.'));
