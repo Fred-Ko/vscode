@@ -95,6 +95,31 @@ suite('Workbench - TerminalConfigurationService', () => {
 	}
 
 	suite('getFont', () => {
+		test('measures instance font overrides without changing the configured font or applying the Ubuntu adjustment twice', () => {
+			const service = createTerminalConfigationService({
+				editor: {},
+				terminal: { integrated: { fontSize: 12 } }
+			}, LinuxDistro.Ubuntu);
+			strictEqual(service.getFont(getActiveWindow(), undefined, true).fontSize, 14);
+			strictEqual(service.getFont(getActiveWindow(), undefined, true, 15).fontSize, 15);
+			strictEqual(service.getFont(getActiveWindow(), undefined, true, 1).fontSize, 6);
+			strictEqual(service.getFont(getActiveWindow(), undefined, true, 101).fontSize, 100);
+			strictEqual(service.getFont(getActiveWindow(), undefined, true).fontSize, 14);
+			const small = service.getFont(getActiveWindow(), undefined, false, 12);
+			const large = service.getFont(getActiveWindow(), undefined, false, 24);
+			ok(large.charHeight! > small.charHeight!);
+			ok(large.charWidth! > small.charWidth!);
+		});
+
+		test('does not reuse a cached font size when a different instance cannot be measured', () => {
+			const service = createTerminalConfigationService({ editor: {}, terminal: { integrated: { fontSize: 12 } } });
+			service.getFont(getActiveWindow(), undefined, false, 12);
+			const hidden = document.createElement('div');
+			hidden.style.display = 'none';
+			service.setPanelContainer(hidden);
+			strictEqual(service.getFont(getActiveWindow(), undefined, false, 20).fontSize, 20);
+		});
+
 		test('fontFamily', () => {
 			const terminalConfigurationService = createTerminalConfigationService({
 				editor: { fontFamily: 'foo' },

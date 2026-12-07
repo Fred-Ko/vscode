@@ -688,7 +688,7 @@ export interface ITerminalConfigurationService {
 
 	setPanelContainer(panelContainer: HTMLElement): void;
 	configFontIsMonospace(): boolean;
-	getFont(w: Window, xtermCore?: IXtermCore, excludeDimensions?: boolean): ITerminalFont;
+	getFont(w: Window, xtermCore?: IXtermCore, excludeDimensions?: boolean, fontSizeOverride?: number): ITerminalFont;
 
 	/**
 	 * Whether a particular command should skip the shell and go to be handled like a regular
@@ -1497,6 +1497,9 @@ export interface IXtermTerminal extends IDisposable {
 	 * Gets the font metrics of this xterm.js instance.
 	 */
 	getFont(): ITerminalFont;
+
+	/** Sets a temporary font size for this instance, or restores the configured size. */
+	setFontSizeOverride(fontSize: number | undefined): void;
 
 	/**
 	 * Gets the content between two markers as VT sequences.

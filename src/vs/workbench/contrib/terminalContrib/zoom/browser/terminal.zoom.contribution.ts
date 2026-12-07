@@ -9,15 +9,15 @@ import { IMouseWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import { MouseWheelClassifier } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
-import { TerminalSettingId } from '../../../../../platform/terminal/common/terminal.js';
 import { IDetachedTerminalInstance, ITerminalContribution, ITerminalInstance, IXtermTerminal } from '../../../terminal/browser/terminal.js';
 import { registerTerminalContribution, type IDetachedCompatibleTerminalContributionContext, type ITerminalContributionContext } from '../../../terminal/browser/terminalExtensions.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { registerTerminalAction } from '../../../terminal/browser/terminalActions.js';
+import { registerActiveXtermAction } from '../../../terminal/browser/terminalActions.js';
 import { localize2 } from '../../../../../nls.js';
-import { isNumber } from '../../../../../base/common/types.js';
-import { defaultTerminalFontSize } from '../../../terminal/common/terminalConfiguration.js';
 import { TerminalZoomCommandId, TerminalZoomSettingId } from '../common/terminal.zoom.js';
+import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
+import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey.js';
 import * as dom from '../../../../../base/browser/dom.js';
 
 class TerminalMouseWheelZoomContribution extends Disposable implements ITerminalContribution {
@@ -46,29 +46,24 @@ class TerminalMouseWheelZoomContribution extends Disposable implements ITerminal
 		this._register(Event.runAndSubscribe(this._configurationService.onDidChangeConfiguration, e => {
 			if (!e || e.affectsConfiguration(TerminalZoomSettingId.MouseWheelZoom)) {
 				if (!!this._configurationService.getValue(TerminalZoomSettingId.MouseWheelZoom)) {
-					this._setupMouseWheelZoomListener(xterm.raw);
+					this._setupMouseWheelZoomListener(xterm);
 				} else {
 					this._listener.clear();
 				}
 			}
 		}));
 	}
-
-	private _getConfigFontSize(): number {
-		return this._configurationService.getValue(TerminalSettingId.FontSize);
-	}
-
 	private _clampFontSize(fontSize: number): number {
 		return clampTerminalFontSize(fontSize);
 	}
 
-	private _setupMouseWheelZoomListener(raw: RawXtermTerminal) {
+	private _setupMouseWheelZoomListener(xterm: IXtermTerminal & { raw: RawXtermTerminal }) {
 		// This is essentially a copy of what we do in the editor, just we modify font size directly
 		// as there is no separate zoom level concept in the terminal
 		const classifier = MouseWheelClassifier.INSTANCE;
 
 		let prevMouseWheelTime = 0;
-		let gestureStartFontSize = this._getConfigFontSize();
+		let gestureStartFontSize = xterm.getFont().fontSize;
 		let gestureHasZoomModifiers = false;
 		let gestureAccumulatedDelta = 0;
 
@@ -76,8 +71,8 @@ class TerminalMouseWheelZoomContribution extends Disposable implements ITerminal
 			if (classifier.isPhysicalMouseWheel()) {
 				if (this._hasMouseWheelZoomModifiers(browserEvent)) {
 					const delta = browserEvent.deltaY > 0 ? -1 : 1;
-					const newFontSize = this._clampFontSize(this._getConfigFontSize() + delta);
-					this._configurationService.updateValue(TerminalSettingId.FontSize, newFontSize);
+					const newFontSize = this._clampFontSize(xterm.getFont().fontSize + delta);
+					xterm.setFontSizeOverride(newFontSize);
 					// EditorZoom.setZoomLevel(zoomLevel + delta);
 					browserEvent.preventDefault();
 					browserEvent.stopPropagation();
@@ -88,7 +83,7 @@ class TerminalMouseWheelZoomContribution extends Disposable implements ITerminal
 				// we also want to accumulate deltaY values from the same gesture and use that to set the zoom level
 				if (Date.now() - prevMouseWheelTime > 50) {
 					// reset if more than 50ms have passed
-					gestureStartFontSize = this._getConfigFontSize();
+					gestureStartFontSize = xterm.getFont().fontSize;
 					gestureHasZoomModifiers = this._hasMouseWheelZoomModifiers(browserEvent);
 					gestureAccumulatedDelta = 0;
 				}
@@ -101,7 +96,7 @@ class TerminalMouseWheelZoomContribution extends Disposable implements ITerminal
 					const deltaDirection = gestureAccumulatedDelta > 0 ? -1 : 1;
 					const delta = deltaAbs * deltaDirection;
 					const newFontSize = this._clampFontSize(gestureStartFontSize + delta);
-					this._configurationService.updateValue(TerminalSettingId.FontSize, newFontSize);
+					xterm.setFontSizeOverride(newFontSize);
 					gestureAccumulatedDelta += browserEvent.deltaY;
 					browserEvent.preventDefault();
 					browserEvent.stopPropagation();
@@ -110,7 +105,7 @@ class TerminalMouseWheelZoomContribution extends Disposable implements ITerminal
 		};
 
 		// Use the capture phase to ensure we catch the event before the terminal's scrollable element consumes it
-		this._listener.value = dom.addDisposableListener(raw.element!, dom.EventType.MOUSE_WHEEL, wheelListener, { capture: true, passive: false });
+		this._listener.value = dom.addDisposableListener(xterm.raw.element!, dom.EventType.MOUSE_WHEEL, wheelListener, { capture: true, passive: false });
 	}
 
 	private _hasMouseWheelZoomModifiers(browserEvent: WheelEvent | IMouseWheelEvent): boolean {
@@ -126,39 +121,44 @@ class TerminalMouseWheelZoomContribution extends Disposable implements ITerminal
 
 registerTerminalContribution(TerminalMouseWheelZoomContribution.ID, TerminalMouseWheelZoomContribution, true);
 
-registerTerminalAction({
+registerActiveXtermAction({
 	id: TerminalZoomCommandId.FontZoomIn,
 	title: localize2('fontZoomIn', 'Increase Font Size'),
-	run: async (c, accessor) => {
-		const configurationService = accessor.get(IConfigurationService);
-		const value = configurationService.getValue(TerminalSettingId.FontSize);
-		if (isNumber(value)) {
-			const newFontSize = clampTerminalFontSize(value + 1);
-			await configurationService.updateValue(TerminalSettingId.FontSize, newFontSize);
-		}
-	}
+	keybinding: {
+		weight: KeybindingWeight.WorkbenchContrib + 1,
+		when: TerminalContextKeys.focus,
+		primary: KeyMod.CtrlCmd | KeyCode.Equal,
+		secondary: [KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Equal, KeyMod.CtrlCmd | KeyCode.NumpadAdd]
+	},
+	run: xterm => xterm.setFontSizeOverride(clampTerminalFontSize(xterm.getFont().fontSize + 1))
 });
 
-registerTerminalAction({
+registerActiveXtermAction({
 	id: TerminalZoomCommandId.FontZoomOut,
 	title: localize2('fontZoomOut', 'Decrease Font Size'),
-	run: async (c, accessor) => {
-		const configurationService = accessor.get(IConfigurationService);
-		const value = configurationService.getValue(TerminalSettingId.FontSize);
-		if (isNumber(value)) {
-			const newFontSize = clampTerminalFontSize(value - 1);
-			await configurationService.updateValue(TerminalSettingId.FontSize, newFontSize);
+	keybinding: {
+		weight: KeybindingWeight.WorkbenchContrib + 1,
+		when: TerminalContextKeys.focus,
+		primary: KeyMod.CtrlCmd | KeyCode.Minus,
+		secondary: [KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Minus, KeyMod.CtrlCmd | KeyCode.NumpadSubtract],
+		linux: {
+			primary: KeyMod.CtrlCmd | KeyCode.Minus,
+			secondary: [KeyMod.CtrlCmd | KeyCode.NumpadSubtract]
 		}
-	}
+	},
+	run: xterm => xterm.setFontSizeOverride(clampTerminalFontSize(xterm.getFont().fontSize - 1))
 });
 
-registerTerminalAction({
+registerActiveXtermAction({
 	id: TerminalZoomCommandId.FontZoomReset,
 	title: localize2('fontZoomReset', 'Reset Font Size'),
-	run: async (c, accessor) => {
-		const configurationService = accessor.get(IConfigurationService);
-		await configurationService.updateValue(TerminalSettingId.FontSize, defaultTerminalFontSize);
-	}
+	keybinding: {
+		weight: KeybindingWeight.WorkbenchContrib + 1,
+		when: TerminalContextKeys.focus,
+		primary: KeyMod.CtrlCmd | KeyCode.Digit0,
+		secondary: [KeyMod.CtrlCmd | KeyCode.Numpad0]
+	},
+	run: xterm => xterm.setFontSizeOverride(undefined)
 });
 
 export function clampTerminalFontSize(fontSize: number): number {

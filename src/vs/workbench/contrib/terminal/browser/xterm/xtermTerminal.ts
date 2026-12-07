@@ -726,8 +726,16 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
 		this._searchAddon?.clearActiveDecoration();
 	}
 
+	private _fontSizeOverride: number | undefined;
+
 	getFont(): ITerminalFont {
-		return this._terminalConfigurationService.getFont(dom.getWindow(this.raw.element), this._core);
+		return this._terminalConfigurationService.getFont(dom.getWindow(this.raw.element), this._core, undefined, this._fontSizeOverride);
+	}
+
+	setFontSizeOverride(fontSize: number | undefined): void {
+		this._fontSizeOverride = fontSize;
+		this.raw.options.fontSize = this.getFont().fontSize;
+		this._onDidRequestRefreshDimensions.fire();
 	}
 
 	setBufferLineWrapped(lineIndex: number, isWrapped: boolean): void {

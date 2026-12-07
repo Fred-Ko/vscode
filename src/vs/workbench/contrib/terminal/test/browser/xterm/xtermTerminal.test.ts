@@ -118,6 +118,59 @@ suite('XtermTerminal', () => {
 		TestWebglAddon.customGlyphOptions.length = 0;
 	});
 
+	suite('instance font size', () => {
+		async function setConfiguredFontSize(fontSize: number): Promise<void> {
+			await configurationService.setUserConfiguration('terminal.integrated', { ...defaultTerminalConfig, fontSize });
+			configurationService.onDidChangeConfigurationEmitter.fire(new class extends mock<IConfigurationChangeEvent>() {
+				override affectsConfiguration(section: string): boolean {
+					return section.startsWith('terminal.integrated');
+				}
+			});
+		}
+
+		test('changes only one instance and requests a dimension refresh', () => {
+			const other = store.add(instantiationService.createInstance(XtermTerminal, undefined, XTermBaseCtor, {
+				cols: 80,
+				rows: 30,
+				xtermColorProvider: { getBackgroundColor: () => undefined },
+				capabilities: capabilityStore,
+				disableShellIntegrationReporting: true,
+				xtermAddonImporter: new TestXtermAddonImporter(),
+			}, undefined));
+			const initialSize = other.getFont().fontSize;
+			const configuredSize = configurationService.getValue('terminal.integrated.fontSize');
+			let refreshCount = 0;
+			store.add(xterm.onDidRequestRefreshDimensions(() => refreshCount++));
+			xterm.setFontSizeOverride(initialSize + 4);
+			deepStrictEqual({
+				fontSize: xterm.getFont().fontSize,
+				rendererSize: xterm.raw.options.fontSize,
+				otherSize: other.raw.options.fontSize,
+				configuredSize: configurationService.getValue('terminal.integrated.fontSize'),
+				refreshCount
+			}, {
+				fontSize: initialSize + 4,
+				rendererSize: initialSize + 4,
+				otherSize: initialSize,
+				configuredSize,
+				refreshCount: 1
+			});
+		});
+
+		test('preserves the override across configuration updates and resets to the current configured size', async () => {
+			xterm.setFontSizeOverride(23);
+			await setConfiguredFontSize(17);
+			xterm.updateConfig();
+			strictEqual(xterm.getFont().fontSize, 23);
+			strictEqual(xterm.raw.options.fontSize, 23);
+			xterm.setFontSizeOverride(undefined);
+			strictEqual(xterm.getFont().fontSize, 17);
+			strictEqual(xterm.raw.options.fontSize, 17);
+			await setConfiguredFontSize(19);
+			strictEqual(xterm.getFont().fontSize, 19);
+		});
+	});
+
 	test('should use fallback dimensions of 80x30', () => {
 		strictEqual(xterm.raw.cols, 80);
 		strictEqual(xterm.raw.rows, 30);

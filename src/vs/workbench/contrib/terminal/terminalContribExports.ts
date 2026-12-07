@@ -21,7 +21,7 @@ import { TerminalStickyScrollSettingId, terminalStickyScrollConfiguration } from
 import { defaultTerminalSuggestCommandsToSkipShell } from '../terminalContrib/suggest/common/terminal.suggest.js';
 import { TerminalSuggestSettingId, terminalSuggestConfiguration } from '../terminalContrib/suggest/common/terminalSuggestConfiguration.js';
 import { terminalTypeAheadConfiguration } from '../terminalContrib/typeAhead/common/terminalTypeAheadConfiguration.js';
-import { terminalZoomConfiguration } from '../terminalContrib/zoom/common/terminal.zoom.js';
+import { defaultTerminalZoomCommandsToSkipShell, terminalZoomConfiguration } from '../terminalContrib/zoom/common/terminal.zoom.js';
 
 // HACK: Export some commands from `terminalContrib/` that are depended upon elsewhere. These are
 // soft layer breakers between `terminal/` and `terminalContrib/` but there are difficulties in
@@ -92,4 +92,5 @@ export const defaultTerminalContribCommandsToSkipShell = [
 	...defaultTerminalFindCommandToSkipShell,
 	...defaultTerminalHistoryCommandsToSkipShell,
 	...defaultTerminalSuggestCommandsToSkipShell,
+	...defaultTerminalZoomCommandsToSkipShell,
 ];
