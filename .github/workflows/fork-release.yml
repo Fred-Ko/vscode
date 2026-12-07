@@ -124,7 +124,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           docker run --rm -v "$PWD/release-assets:/packages:ro" fedora:latest \
-            bash -euc 'dnf --assumeyes install /packages/code-oss-linux-x86_64.rpm >/tmp/code-oss-install.log 2>&1 || { cat /tmp/code-oss-install.log; exit 1; }; code-oss --version' \
+            bash -euc 'dnf --assumeyes install /packages/code-oss-linux-x86_64.rpm >/tmp/code-oss-install.log 2>&1 || { cat /tmp/code-oss-install.log; exit 1; }; code-oss --no-sandbox --user-data-dir=/tmp/code-oss-smoke --version' \
             | tee release-assets/fedora-version.txt
           grep -Fx "$BUILD_SOURCEVERSION" release-assets/fedora-version.txt
           rm release-assets/fedora-version.txt
