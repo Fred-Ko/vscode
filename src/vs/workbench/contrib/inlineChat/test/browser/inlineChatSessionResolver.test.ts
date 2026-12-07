@@ -11,11 +11,12 @@ import { URI } from '../../../../../base/common/uri.js';
 import { mock } from '../../../../../base/test/common/mock.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { readChatSurfaceMeta } from '../../../../../platform/agentHost/common/meta/agentChatSurfaceMeta.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IConfigurationOverrides, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestInstantiationService } from '../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { IChatModelReference, IChatService, IChatSessionStartOptions } from '../../../chat/common/chatService/chatService.js';
 import { ChatAgentLocation } from '../../../chat/common/constants.js';
 import { IChatNewSessionRequest, IChatSessionItem, IChatSessionsService, ResolvedChatSessionsExtensionPoint, SessionType } from '../../../chat/common/chatSessionsService.js';
+import { InlineChatConfigKeys } from '../../common/inlineChat.js';
 import { InlineChatSessionResolver } from '../../browser/inlineChatSessionResolver.js';
 
 const editorInlineContribution: ResolvedChatSessionsExtensionPoint = {
@@ -45,9 +46,10 @@ class TestModelReference extends mock<IChatModelReference>() {
 
 class TestConfigurationService extends mock<IConfigurationService>() {
 	agentHostEnabled = true;
+	agent = 'default';
 
-	override getValue<T>(): T {
-		return this.agentHostEnabled as T;
+	override getValue<T>(section?: string | IConfigurationOverrides): T {
+		return (section === InlineChatConfigKeys.Agent ? this.agent : this.agentHostEnabled) as T;
 	}
 }
 
@@ -114,6 +116,48 @@ suite('InlineChatSessionResolver', () => {
 		instantiationService.stub(IChatService, chatService);
 		resolver = instantiationService.createInstance(InlineChatSessionResolver);
 	});
+
+	test('Codex uses an ephemeral inline session even when the Copilot Agent Host setting is disabled', async () => {
+		configurationService.agent = 'codex';
+		configurationService.agentHostEnabled = false;
+		const contribution = { ...editorInlineContribution, type: SessionType.AgentHostCodex, name: 'Codex' };
+		chatSessionsService.contribution = contribution;
+		const reference = new TestModelReference();
+		chatService.agentHostReference = reference;
+
+		const result = await resolver.resolve(CancellationToken.None, 'typescript', targetUri);
+
+		assert.deepStrictEqual({
+			reference: result?.modelRef === reference,
+			contribution: result?.lockToAgent === contribution,
+			lookups: chatSessionsService.contributionLookups,
+			creations: chatSessionsService.creationCalls.map(c => ({ type: c.sessionType, ephemeral: c.request.isEphemeral, meta: readChatSurfaceMeta(c.request) })),
+			fallbacks: chatService.localSessionCalls,
+		}, {
+			reference: true,
+			contribution: true,
+			lookups: [SessionType.AgentHostCodex],
+			creations: [{ type: SessionType.AgentHostCodex, ephemeral: true, meta: { surface: 'editorInline', languageId: 'typescript', targetUri: targetUri.toString() } }],
+			fallbacks: [],
+		});
+	});
+
+	for (const unavailable of ['contribution', 'location', 'item', 'model', 'error'] as const) {
+		test(`Codex does not fall back to Copilot when ${unavailable} is unavailable`, async () => {
+			configurationService.agent = 'codex';
+			if (unavailable === 'contribution') {
+				chatSessionsService.contribution = undefined;
+			} else if (unavailable === 'location') {
+				chatSessionsService.contribution = { ...editorInlineContribution, locations: [ChatAgentLocation.Chat] };
+			} else if (unavailable === 'item') {
+				chatSessionsService.item = undefined;
+			} else if (unavailable === 'error') {
+				chatService.agentHostError = new Error('Codex connection failed');
+			}
+			await assert.rejects(resolver.resolve(CancellationToken.None, 'typescript', targetUri));
+			assert.deepStrictEqual(chatService.localSessionCalls, []);
+		});
+	}
 
 	test('uses a local session without consulting Agent Host when disabled', async () => {
 		configurationService.agentHostEnabled = false;

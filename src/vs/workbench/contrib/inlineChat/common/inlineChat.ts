@@ -16,6 +16,7 @@ import { NOTEBOOK_IS_ACTIVE_EDITOR } from '../../notebook/common/notebookContext
 export const enum InlineChatConfigKeys {
 	NotebookAgent = 'inlineChat.notebookAgent',
 	DefaultModel = 'inlineChat.defaultModel',
+	Agent = 'inlineChat.agent',
 	Affordance = 'inlineChat.affordance',
 	FixDiagnostics = 'inlineChat.fixDiagnostics',
 	AskInChat = 'inlineChat.askInChat',
@@ -24,6 +25,13 @@ export const enum InlineChatConfigKeys {
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	id: 'editor',
 	properties: {
+		[InlineChatConfigKeys.Agent]: {
+			description: localize('inlineChatAgent', "인라인 코드 수정에 사용할 에이전트를 선택합니다. Codex는 로컬 Codex의 ChatGPT 인증을 사용합니다."),
+			type: 'string',
+			default: 'default',
+			enum: ['default', 'codex'],
+			enumDescriptions: [localize('inlineChatAgent.default', "기존 인라인 채팅 에이전트를 사용합니다."), localize('inlineChatAgent.codex', "Codex를 사용합니다. 연결 실패 시 다른 에이전트로 전환하지 않습니다.")],
+		},
 		[InlineChatConfigKeys.NotebookAgent]: {
 			markdownDescription: localize('notebookAgent', "Enable agent-like behavior for inline chat widget in notebooks."),
 			default: false,
@@ -90,7 +98,7 @@ export const CTX_INLINE_CHAT_V2_ENABLED = ContextKeyExpr.or(
 );
 
 export const CTX_FIX_DIAGNOSTICS_ENABLED = ContextKeyExpr.equals('config.inlineChat.fixDiagnostics', true);
-export const CTX_ASK_IN_CHAT_ENABLED = ContextKeyExpr.equals('config.inlineChat.askInChat', true);
+export const CTX_ASK_IN_CHAT_ENABLED = ContextKeyExpr.and(ContextKeyExpr.equals('config.inlineChat.askInChat', true), ContextKeyExpr.notEquals('config.inlineChat.agent', 'codex'))!;
 
 // --- (selected) action identifier
 

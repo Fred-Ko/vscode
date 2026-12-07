@@ -25,6 +25,7 @@ import { ISelection, Selection } from '../../../../editor/common/core/selection.
 import { IEditorContribution } from '../../../../editor/common/editorCommon.js';
 import { ITextModel } from '../../../../editor/common/model.js';
 import { IMarkerDecorationsService } from '../../../../editor/common/services/markerDecorations.js';
+import { SessionType } from '../../chat/common/chatSessionsService.js';
 import { localize } from '../../../../nls.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -216,7 +217,8 @@ export class InlineChatController implements IEditorContribution {
 		this.#chatEditingService = chatEditingService;
 		this.#chatService = chatService;
 		this.#untitledSaveHandler = new InlineChatUntitledSaveHandler(
-			resource => this.#configurationService.getValue<boolean>(ChatConfiguration.InlineChatAgentHostEnabled) === true
+			resource => (this.#configurationService.getValue<boolean>(ChatConfiguration.InlineChatAgentHostEnabled) === true
+				|| this.#configurationService.getValue<string>(InlineChatConfigKeys.Agent) === 'codex')
 				&& !this.#notebookEditorService.getNotebookForPossibleCell(this.#editor)
 				&& resource.scheme === Schemas.untitled,
 			editorService,
@@ -397,7 +399,10 @@ export class InlineChatController implements IEditorContribution {
 			}
 		}));
 
-		const defaultPlaceholderObs = visibleSessionObs.map((session, r) => {
+		const defaultPlaceholderObs = visibleSessionObs.map(session => {
+			if (session?.lockToAgent?.type === SessionType.AgentHostCodex) {
+				return localize('codexInlinePlaceholder', "Codex에 코드 수정을 요청하세요.");
+			}
 			return session?.initialSelection.isEmpty()
 				? localize('placeholder', "Generate code")
 				: localize('placeholderWithSelection', "Modify selected code");

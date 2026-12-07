@@ -7,7 +7,7 @@ import * as dom from '../../../../../../../base/browser/dom.js';
 import { localize } from '../../../../../../../nls.js';
 import { ILanguageModelChatMetadataAndIdentifier } from '../../../../common/languageModels.js';
 import type { ILocalModelConfigSummary } from './modelPickerLocalModelItems.js';
-import { getModelConfigDescription, getModelConfigProperty, getModelConfigSummary, IModelConfigurationAccess, MODEL_CONFIG_GROUP_CONTEXT, MODEL_CONFIG_GROUP_EFFORT } from './modelPickerModelConfig.js';
+import { getModelConfigDescription, getModelConfigProperty, getModelConfigSummary, IModelConfigurationAccess, MODEL_CONFIG_GROUP_CONTEXT, MODEL_CONFIG_GROUP_EFFORT, MODEL_CONFIG_GROUP_SPEED } from './modelPickerModelConfig.js';
 
 /**
  * Renders the thinking effort and context readout shown beside the model name in the
@@ -32,7 +32,7 @@ export function renderModelConfigurationButton(
 		return;
 	}
 	const summary = tierLabel ?? getModelConfigSummary(model, configurationAccess);
-	const configurable = !!getModelConfigProperty(model, configurationAccess, MODEL_CONFIG_GROUP_EFFORT) || !!getModelConfigProperty(model, configurationAccess, MODEL_CONFIG_GROUP_CONTEXT);
+	const configurable = !!getModelConfigProperty(model, configurationAccess, MODEL_CONFIG_GROUP_EFFORT) || !!getModelConfigProperty(model, configurationAccess, MODEL_CONFIG_GROUP_CONTEXT) || !!getModelConfigProperty(model, configurationAccess, MODEL_CONFIG_GROUP_SPEED);
 	if (hidden || !model || (!configurable && !summary)) {
 		button.style.display = 'none';
 		return;

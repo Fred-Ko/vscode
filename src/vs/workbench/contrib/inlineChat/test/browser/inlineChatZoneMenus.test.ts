@@ -9,6 +9,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { isIMenuItem, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyValue, IContext } from '../../../../../platform/contextkey/common/contextkey.js';
 import { KeepSessionAction2, UndoAndCloseSessionAction2, CancelSessionAction, ContinueInlineChatInChatViewAction, RephraseInlineChatSessionAction, } from '../../browser/inlineChatActions.js';
+import { SelectInlineChatAgentAction, SignInToInlineCodexAction, StartCodexInlineChatAction } from '../../browser/inlineChatAgentActions.js';
 import { registerChatExecuteActions } from '../../../chat/browser/actions/chatExecuteActions.js';
 import { registerChatContextActions } from '../../../chat/browser/actions/chatContextActions.js';
 import { registerChatToolActions } from '../../../chat/browser/actions/chatToolActions.js';
@@ -85,6 +86,17 @@ suite('Inline chat zone widget — menu contributions', function () {
 			.map(item => item.command.id)
 			.sort();
 	}
+
+	test('Codex actions work without a GitHub participant and respect disabling AI', () => {
+		const actions = [new SelectInlineChatAgentAction(), new StartCodexInlineChatAction(), new SignInToInlineCodexAction()];
+		const available = (overrides: Record<string, ContextKeyValue>) => actions.map(action => action.desc.precondition?.evaluate(createContext({
+			chatIsEnabled: false, chatSetupHidden: false, resourceScheme: 'file', editorReadonly: false, ...overrides,
+		})));
+		assert.deepStrictEqual(available({}), [true, true, true]);
+		assert.deepStrictEqual(available({ 'config.chat.disableAIFeatures': true }), [false, false, false]);
+		assert.deepStrictEqual(available({ chatSetupHidden: true }), [false, false, false]);
+		assert.deepStrictEqual(available({ resourceScheme: 'vscode-remote' }), [true, false, true]);
+	});
 
 	// --- ChatEditorInlineExecute ---
 

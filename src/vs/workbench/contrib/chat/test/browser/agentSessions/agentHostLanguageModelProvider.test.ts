@@ -31,6 +31,20 @@ suite('AgentHostLanguageModelProvider', () => {
 		return store.add(new AgentHostLanguageModelProvider('agent-host-copilotcli', 'copilotcli'));
 	}
 
+	test('preserves provider-advertised service tiers in the speed group', async () => {
+		const provider = store.add(new AgentHostLanguageModelProvider('agent-host-codex', 'codex'));
+		provider.updateModels([{
+			id: 'native-model', provider: 'codex', name: 'Native Model',
+			configSchema: { type: 'object', properties: {
+				serviceTier: { type: 'string', title: '응답 속도', enum: ['default', 'priority', 'ultrafast'], enumLabels: ['기본 속도', 'Fast', 'Ultrafast'], default: 'default' },
+			} },
+		}]);
+		const [model] = await provider.provideLanguageModelChatInfo(undefined, CancellationToken.None);
+		assert.deepStrictEqual(model.metadata.configurationSchema?.properties?.serviceTier, {
+			type: 'string', title: '응답 속도', description: undefined, group: 'speed', enum: ['default', 'priority', 'ultrafast'], enumItemLabels: ['기본 속도', 'Fast', 'Ultrafast'], enumDescriptions: undefined, default: 'default', readOnly: undefined,
+		});
+	});
+
 	test('passes host-owned defaults and locks through without assuming model identifiers', async () => {
 		const provider = createProvider();
 		const model: SessionModelInfo = {

@@ -9,7 +9,7 @@ import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IMarkdownString } from '../../../../../base/common/htmlContent.js';
-import { Disposable, DisposableStore, IReference, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, IDisposable, IReference, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { constObservable, observableValue, waitForState } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -179,6 +179,8 @@ suite('InlineChatSessionService', () => {
 	let resolver: TestInlineChatSessionResolver;
 	let filesConfigurationService: TestFilesConfigurationService;
 	let textModelService: TestTextModelService;
+	let defaultAgentRegistration: IDisposable;
+	let configurationService: TestConfigurationService;
 
 	setup(() => {
 		const collection = new ServiceCollection();
@@ -227,6 +229,7 @@ suite('InlineChatSessionService', () => {
 		const instantiationService = store.add(store.add(workbenchInstantiationService(undefined, store)).createChild(collection));
 		store.add(instantiationService.get(IEditorWorkerService) as TestWorkerService);
 		store.add(instantiationService.get(IChatSessionsService) as ChatSessionsService);
+		configurationService = instantiationService.get(IConfigurationService) as TestConfigurationService;
 		chatService = instantiationService.get(IChatService);
 		store.add(chatService as ChatService);
 		chatService.setSaveModelsEnabled(false);
@@ -239,7 +242,7 @@ suite('InlineChatSessionService', () => {
 				return {};
 			},
 		};
-		store.add(chatAgentService.registerAgent('inlineChatTestAgent', { ...getAgentData(), isDefault: true }));
+		defaultAgentRegistration = store.add(chatAgentService.registerAgent('inlineChatTestAgent', { ...getAgentData(), isDefault: true }));
 		store.add(chatAgentService.registerAgentImplementation('inlineChatTestAgent', agent));
 
 		service = store.add(instantiationService.createInstance(InlineChatSessionServiceImpl));
@@ -250,6 +253,23 @@ suite('InlineChatSessionService', () => {
 	});
 
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	for (const target of [{ uri: URI.from({ scheme: Schemas.untitled, path: 'Untitled-1' }), notebook: false }, { uri: URI.file('/test/notebook.py'), notebook: true }]) {
+		test(`Codex refuses unsupported input without a local fallback: ${target.uri.scheme}, notebook=${target.notebook}`, async () => {
+			await configurationService.setUserConfiguration('inlineChat.agent', 'codex');
+			await assert.rejects(service.createSession(createEditor(createModel(target.uri)), target.notebook, CancellationToken.None), /Codex/);
+			assert.strictEqual(resolver.resolveCalls, 0);
+		});
+	}
+
+	test('keeps the Codex session when the default inline agent is removed', async () => {
+		resolver.lockToAgent = { ...agentHostContribution, type: SessionType.AgentHostCodex, name: 'Codex' };
+		const model = createModel(URI.file('/test/codex.ts'));
+		const session = await service.createSession(createEditor(model), false, CancellationToken.None);
+		defaultAgentRegistration.dispose();
+		assert.strictEqual(service.getSessionByTextModel(model.uri), session);
+		await disposeSession(session);
+	});
 
 	test('uses an edit review session and locks to the Agent Host contribution', async () => {
 		resolver.lockToAgent = agentHostContribution;
