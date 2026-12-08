@@ -652,7 +652,6 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 	}
 
 	resizePane(direction: Direction): void {
-		this._restorePaneZoom();
 		if (!this._splitPaneContainer) {
 			return;
 		}
@@ -664,6 +663,10 @@ export class TerminalGroup extends Disposable implements ITerminalGroup {
 		const shouldResizePart =
 			(isHorizontalResize && groupOrientation === Orientation.VERTICAL) ||
 			(!isHorizontalResize && groupOrientation === Orientation.HORIZONTAL);
+
+		if (!shouldResizePart) {
+			this._restorePaneZoom();
+		}
 
 		const font = this._terminalConfigurationService.getFont(getWindow(this._groupElement));
 		// TODO: Support letter spacing and line height

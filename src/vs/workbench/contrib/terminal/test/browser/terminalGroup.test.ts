@@ -13,7 +13,7 @@ import { CommandsRegistry } from '../../../../../platform/commands/common/comman
 import { TestInstantiationService } from '../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { TerminalCapabilityStore } from '../../../../../platform/terminal/common/capabilities/terminalCapabilityStore.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../common/views.js';
-import { IWorkbenchLayoutService, Position } from '../../../../services/layout/browser/layoutService.js';
+import { IWorkbenchLayoutService, Parts, Position } from '../../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../../services/panecomposite/browser/panecomposite.js';
 import { Direction, ITerminalConfigurationService, ITerminalEditingService, ITerminalEditorService, ITerminalGroupService, ITerminalInstance, ITerminalInstanceService, ITerminalService } from '../../browser/terminal.js';
 import { TerminalGroup } from '../../browser/terminalGroup.js';
@@ -216,7 +216,39 @@ suite('Workbench - TerminalGroup pane zoom', () => {
 		deepStrictEqual({ zoomed: group.isPaneZoomed, ids: group.terminalInstances.map(i => i.instanceId) }, { zoomed: false, ids: [1, 2, 4, 3] });
 	});
 
-	test('크기 조정과 균등화는 확대를 해제한 뒤 적용한다', () => {
+	for (const panelPosition of [Position.BOTTOM, Position.TOP, Position.LEFT, Position.RIGHT]) {
+		test(`패널 위치 ${panelPosition}에서 패널 크기 조정은 개별 확대와 복원 비율을 유지한다`, () => {
+			position = panelPosition;
+			const group = createGroup();
+			const savedLayout = layout(group);
+			const active = group.activeInstance;
+			const resizes: number[] = [];
+			instantiationService.stub(IPaneCompositePartService, 'getPartId', () => Parts.PANEL_PART);
+			instantiationService.stub(IWorkbenchLayoutService, 'resizePart', (_part: Parts, width: number, height: number) => {
+				resizes.push(width);
+				group.layout(1000 + width, 600 + height);
+			});
+			group.togglePaneZoom();
+			const directions = panelPosition === Position.BOTTOM || panelPosition === Position.TOP
+				? [Direction.Up, Direction.Down]
+				: [Direction.Left, Direction.Right];
+			const zoomed: boolean[] = [];
+			for (const direction of directions) {
+				group.resizePane(direction);
+				zoomed.push(group.isPaneZoomed);
+			}
+			const state = { zoomed, visible: instances.map(i => i.visible), saved: layout(group), active: group.activeInstance === active, focus: focusedInstance === active, resizes };
+			group.togglePaneZoom();
+			const firstResize = panelPosition === Position.TOP || panelPosition === Position.LEFT ? -1 : 1;
+			const amount = panelPosition === Position.TOP || panelPosition === Position.BOTTOM ? 80 : 40;
+			deepStrictEqual({ ...state, restored: layout(group) }, {
+				zoomed: [true, true], visible: [false, true, false], saved: savedLayout, active: true, focus: true,
+				resizes: [firstResize * amount, -firstResize * amount], restored: savedLayout
+			});
+		});
+	}
+
+	test('분할 비율 조정과 균등화는 확대를 해제한 뒤 적용한다', () => {
 		const group = createGroup();
 		group.togglePaneZoom();
 		group.resizePane(Direction.Left);
