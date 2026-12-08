@@ -15,7 +15,8 @@ AutoReqProv: yes
 # 네이티브 로그인 브로커는 선택 기능이며 업스트림 RPM도 의존성 검사 대상에서 제외합니다.
 # Ubuntu용 MSAL 내부 라이브러리를 Fedora 시스템 패키지로 요구하지 않습니다.
 %global __requires_exclude_from ^/usr/share/code-oss/resources/app/extensions/microsoft-authentication/dist/(libmsalruntime\.so|msal-node-runtime\.node)$
-%global __requires_exclude ^lib(EGL|GLESv2|vulkan|vk_swiftshader|ffmpeg)\.so.*$
+# Codex 음성 런타임의 libintl.so.8도 앱에 포함되므로 시스템 패키지를 요구하지 않습니다.
+%global __requires_exclude ^lib(EGL|GLESv2|vulkan|vk_swiftshader|ffmpeg|intl)\.so.*$
 %global _build_id_links none
 %global __brp_strip %{nil}
 %global __brp_strip_comment_note %{nil}

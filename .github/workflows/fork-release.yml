@@ -123,11 +123,16 @@ jobs:
       - name: Fedora에서 RPM 설치 및 실행 확인
         if: runner.os == 'Linux'
         run: |
-          docker run --rm -v "$PWD/release-assets:/packages:ro" fedora:latest \
-            bash -euc 'dnf --assumeyes install /packages/code-oss-linux-x86_64.rpm >/tmp/code-oss-install.log 2>&1 || { cat /tmp/code-oss-install.log; exit 1; }; code-oss --no-sandbox --user-data-dir=/tmp/code-oss-smoke --version' \
-            | tee release-assets/fedora-version.txt
-          grep -Fx "$BUILD_SOURCEVERSION" release-assets/fedora-version.txt
-          rm release-assets/fedora-version.txt
+          docker run --rm -e BUILD_SOURCEVERSION -v "$PWD/release-assets:/packages:ro" fedora:latest \
+            bash -euo pipefail -c '
+              dnf --assumeyes install /packages/code-oss-linux-x86_64.rpm >/tmp/code-oss-install.log 2>&1 || { cat /tmp/code-oss-install.log; exit 1; }
+              code-oss --no-sandbox --user-data-dir=/tmp/code-oss-smoke --version | tee /tmp/code-oss-version.txt
+              grep -Fx "$BUILD_SOURCEVERSION" /tmp/code-oss-version.txt
+              codex=/usr/share/code-oss/resources/app/node_modules.asar.unpacked/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+              test -x "$codex"
+              "$codex" --version
+            '
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.asset }}
