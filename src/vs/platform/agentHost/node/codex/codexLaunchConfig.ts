@@ -90,8 +90,8 @@ export const CODEX_DEFAULT_MODE_REQUEST_USER_INPUT_CONFIG_KEY = 'features.defaul
  * Codex then omits `service_tier` from the outbound Responses request.
  * Omit the override for native providers to preserve the user's service tier.
  */
-export function codexServiceTierOverride(modelProvider: string | undefined): Pick<ThreadResumeParams, 'serviceTier'> {
-	return modelProvider === CODEX_COPILOT_MODEL_PROVIDER ? { serviceTier: null } : {};
+export function codexServiceTierOverride(modelProvider: string | undefined, serviceTier?: string | null): Pick<ThreadResumeParams, 'serviceTier'> {
+	return modelProvider === CODEX_COPILOT_MODEL_PROVIDER ? { serviceTier: null } : serviceTier !== undefined ? { serviceTier } : {};
 }
 
 export function buildCodexResumeParams(

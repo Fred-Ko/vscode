@@ -53,7 +53,7 @@ export class TerminalConfigurationService extends Disposable implements ITermina
 
 	setPanelContainer(panelContainer: HTMLElement): void { return this._fontMetrics.setPanelContainer(panelContainer); }
 	configFontIsMonospace(): boolean { return this._fontMetrics.configFontIsMonospace(); }
-	getFont(w: Window, xtermCore?: IXtermCore, excludeDimensions?: boolean): ITerminalFont { return this._fontMetrics.getFont(w, xtermCore, excludeDimensions); }
+	getFont(w: Window, xtermCore?: IXtermCore, excludeDimensions?: boolean, fontSizeOverride?: number): ITerminalFont { return this._fontMetrics.getFont(w, xtermCore, excludeDimensions, fontSizeOverride); }
 	shouldCommandSkipShell(commandId: string): boolean { return this._skipTerminalCommands.has(commandId); }
 
 	private _updateConfig(): void {
@@ -129,7 +129,7 @@ export class TerminalFontMetrics extends Disposable {
 	 * Gets the font information based on the terminal.integrated.fontFamily
 	 * terminal.integrated.fontSize, terminal.integrated.lineHeight configuration properties
 	 */
-	getFont(w: Window, xtermCore?: IXtermCore, excludeDimensions?: boolean): ITerminalFont {
+	getFont(w: Window, xtermCore?: IXtermCore, excludeDimensions?: boolean, fontSizeOverride?: number): ITerminalFont {
 		const editorConfig = this._configurationService.getValue<IEditorOptions>('editor');
 
 		let fontFamily = this._terminalConfigurationService.config.fontFamily || editorConfig.fontFamily || EDITOR_FONT_DEFAULTS.fontFamily || 'monospace';
@@ -146,6 +146,10 @@ export class TerminalFontMetrics extends Disposable {
 				// Ubuntu mono is somehow smaller, so set fontSize a bit larger to get the same perceived size.
 				fontSize = clampInt(fontSize + 2, FontConstants.MinimumFontSize, FontConstants.MaximumFontSize, EDITOR_FONT_DEFAULTS.fontSize);
 			}
+		}
+
+		if (fontSizeOverride !== undefined) {
+			fontSize = clampInt(fontSizeOverride, FontConstants.MinimumFontSize, FontConstants.MaximumFontSize, EDITOR_FONT_DEFAULTS.fontSize);
 		}
 
 		// Always fallback to monospace, otherwise a proportional font may become the default
@@ -223,8 +227,13 @@ export class TerminalFontMetrics extends Disposable {
 	private _measureFont(w: Window, fontFamily: string, fontSize: number, letterSpacing: number, lineHeight: number): ITerminalFont {
 		const rect = this._getBoundingRectFor('X', fontFamily, fontSize);
 
-		// Bounding client rect was invalid, use last font measurement if available.
-		if (this._lastFontMeasurement && (!rect || !rect.width || !rect.height)) {
+		// Only reuse a measurement for the same font; instances can have different zoom sizes.
+		if (this._lastFontMeasurement
+			&& this._lastFontMeasurement.fontFamily === fontFamily
+			&& this._lastFontMeasurement.fontSize === fontSize
+			&& this._lastFontMeasurement.letterSpacing === letterSpacing
+			&& this._lastFontMeasurement.lineHeight === lineHeight
+			&& (!rect || !rect.width || !rect.height)) {
 			return this._lastFontMeasurement;
 		}
 

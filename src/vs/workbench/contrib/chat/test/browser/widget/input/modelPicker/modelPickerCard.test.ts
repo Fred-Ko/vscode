@@ -153,6 +153,25 @@ suite('ModelCard', () => {
 		return Array.from(card.element.querySelectorAll('[role="radio"][aria-checked="true"]'), option => option.textContent ?? '');
 	}
 
+	test('offers only the model service tiers and saves speed independently of effort', async () => {
+		const model = createModel({ configurationSchema: { properties: {
+			reasoningEffort: { type: 'string', group: 'navigation', enum: ['low', 'high'], default: 'low' },
+			serviceTier: { type: 'string', group: 'speed', title: '응답 속도', enum: ['default', 'priority', 'ultrafast'], enumItemLabels: ['기본 속도', 'Fast', 'Ultrafast'], default: 'default' },
+		} } });
+		const fixture = createCard({}, { model });
+		const ultrafast = Array.from(fixture.card.element.querySelectorAll<HTMLElement>('[role="radio"]')).find(option => option.textContent === 'Ultrafast');
+		assert.ok(ultrafast);
+		ultrafast.click();
+		await timeout(0);
+		assert.deepStrictEqual(fixture.writes, [{ serviceTier: 'ultrafast' }]);
+		assert.deepStrictEqual(fixture.changes, [['speed', 'serviceTier', 'default', 'ultrafast']]);
+		assert.ok(getModelConfigSummary(model, fixture.configurationAccess)?.includes('Ultrafast'));
+		fixture.update({ model: createModel({ configurationSchema: { properties: {
+			serviceTier: { type: 'string', group: 'speed', title: '응답 속도', enum: ['default', 'priority'], enumItemLabels: ['기본 속도', 'Fast'], default: 'default' },
+		} } }) });
+		assert.deepStrictEqual(Array.from(fixture.card.element.querySelectorAll('[role="radio"]'), option => option.textContent), ['기본 속도', 'Fast']);
+	});
+
 	test('an unspecified effort remains unchecked until the user chooses it', async () => {
 		let accepted = new DeferredPromise<void>();
 		const model = createModel({ configurationSchema: { properties: { reasoningEffort: { type: 'string', group: 'navigation', enum: ['low', 'high'], enumItemLabels: ['Low', 'High'] } } } });

@@ -39,6 +39,11 @@ const inlineChatNotebooksOldEnabled = ContextKeyExpr.or(
 );
 
 const inlineChatContextKey = ContextKeyExpr.and(
+	ContextKeyExpr.notEquals('config.chat.disableAIFeatures', true),
+	ContextKeyExpr.or(
+		ContextKeyExpr.notEquals('config.inlineChat.agent', 'codex'),
+		ContextKeyExpr.and(NOTEBOOK_IS_ACTIVE_EDITOR.negate(), ContextKeyExpr.or(ContextKeyExpr.equals('resourceScheme', 'file'), ContextKeyExpr.equals('resourceScheme', 'untitled')))
+	),
 	ContextKeyExpr.or(inlineChatNotebooksOldEnabled, CTX_INLINE_CHAT_V2_ENABLED),
 	CTX_INLINE_CHAT_POSSIBLE,
 	EditorContextKeys.writable,

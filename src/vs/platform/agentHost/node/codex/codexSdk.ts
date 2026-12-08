@@ -3,7 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { promises as fs } from 'fs';
+import { promises as fs, constants } from 'fs';
+import { homedir } from 'os';
 import { dirname, join } from '../../../../base/common/path.js';
 import { AgentHostCodexAgentSdkRootEnvVar } from '../../common/agentService.js';
 import type { IAgentSdkPackage } from '../agentSdkDownloader.js';
@@ -64,7 +65,7 @@ export function codexBinaryTriple(sdkTarget: string): string | undefined {
 export async function resolveCodexBinaryPath(sdkRoot: string, sdkTarget: string, triple: string, platform: NodeJS.Platform = process.platform): Promise<string> {
 	const binaryName = platform === 'win32' ? 'codex.exe' : 'codex';
 	const scopeDir = join(sdkRoot, 'node_modules', '@openai');
-	const candidates = [scopeDir];
+	const candidates = [scopeDir, join(sdkRoot, 'node_modules.asar.unpacked', '@openai')];
 	try {
 		const realScopeDir = dirname(await fs.realpath(join(scopeDir, 'codex')));
 		if (realScopeDir !== scopeDir) {
@@ -73,6 +74,13 @@ export async function resolveCodexBinaryPath(sdkRoot: string, sdkTarget: string,
 	} catch {
 		// No `@openai/codex` next to the platform package (for example a downloaded SDK that only
 		// has the platform package).
+	}
+	const standalone = join(sdkRoot, 'bin', binaryName);
+	try {
+		await fs.access(standalone, constants.X_OK);
+		return await fs.realpath(standalone);
+	} catch {
+		// Continue with the npm package layout.
 	}
 	const paths = candidates.map(dir => join(dir, `codex-${sdkTarget}`, 'vendor', triple, 'bin', binaryName));
 	for (const path of paths) {
@@ -88,8 +96,8 @@ export async function resolveCodexBinaryPath(sdkRoot: string, sdkTarget: string,
 }
 
 /**
- * Locate the SDK root for the dev (running-from-source) fallback by resolving
- * `@openai/codex` — a devDependency in source checkouts — out of this repo's
+ * Locate the bundled or source-checkout SDK root by resolving
+ * `@openai/codex` out of the application's
  * `node_modules`. Returns the directory that *contains* that `node_modules`
  * (the `sdkRoot` of {@link resolveCodexBinaryPath}), or undefined when the package can't be resolved (e.g. a built product
  * where it isn't shipped). `@openai/codex` declares no `exports` map, so its
@@ -118,4 +126,15 @@ async function defaultResolveCodexPackageJsonPath(): Promise<string> {
 	// for the same reason.
 	const { createRequire } = await import('node:module');
 	return createRequire(import.meta.url).resolve('@openai/codex/package.json');
+}
+
+/** Reuses the user's standalone Codex when present, otherwise the app's bundled npm runtime. */
+export async function resolveCodexLocalSdkRoot(userHome: string = homedir(), resolveBundled: () => Promise<string | undefined> = resolveCodexDevSdkRoot): Promise<string | undefined> {
+	const standalone = join(userHome, '.codex', 'packages', 'standalone', 'current');
+	try {
+		await fs.access(join(standalone, 'bin', process.platform === 'win32' ? 'codex.exe' : 'codex'), constants.X_OK);
+		return standalone;
+	} catch {
+		return resolveBundled();
+	}
 }

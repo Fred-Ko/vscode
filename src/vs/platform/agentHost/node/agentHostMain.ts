@@ -31,7 +31,7 @@ import { CopilotAgent } from './copilot/copilotAgent.js';
 import { ClaudeAgent } from './claude/claudeAgent.js';
 import { ClaudeSdkPackage } from './claude/claudeAgentSdkService.js';
 import { CodexAgent } from './codex/codexAgent.js';
-import { CodexSdkPackage } from './codex/codexSdk.js';
+import { CodexSdkPackage, resolveCodexLocalSdkRoot } from './codex/codexSdk.js';
 import { createCodexProviderConfiguration } from './codex/codexProviderConfiguration.js';
 import { ByokLmBridgeRegistry } from './byokLmBridgeRegistry.js';
 import { AgentHostClientCommandsRegistry } from './agentHostClientCommandsRegistry.js';
@@ -244,7 +244,7 @@ async function startAgentHost(): Promise<void> {
 			}, heartbeat => parentPort.postMessage(toAgentHostHeartbeatMessage(heartbeat)), { heapLimitBytes: getHeapStatistics().heap_size_limit }));
 		}
 		markStartupPhase('providers');
-		providerService.registerProvider(instantiationService.createInstance(CopilotAgent));
+		providerService.registerProvider(instantiationService.createInstance(CopilotAgent, hostLaunchKind === AgentHostLaunchKind.VSCodeMainProcess));
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
 		//     forwarded as an env var by the starters). Claude defaults to on.
@@ -265,7 +265,7 @@ async function startAgentHost(): Promise<void> {
 		// Codex registration is one-way (register-on-enable): the env-var toggle
 		// or the renderer-forwarded `codexAgentEnabled` root config enables it.
 		// Disabling requires an agent host restart.
-		if (!environmentService.isBuilt || agentSdkDownloader.isAvailable(CodexSdkPackage)) {
+		if (!environmentService.isBuilt || agentSdkDownloader.isAvailable(CodexSdkPackage) || await resolveCodexLocalSdkRoot()) {
 			let codexRegistered = false;
 			const registerCodexIfEnabled = () => {
 				if (codexRegistered) {
@@ -336,12 +336,14 @@ async function startAgentHost(): Promise<void> {
 	// management IPC channel.
 	const connectionCountEmitter = disposables.add(new Emitter<number>());
 	const githubEnvironmentRegisteredEmitter = disposables.add(new Emitter<boolean>());
+	const githubEnvironmentPolicyWithdrawnEmitter = disposables.add(new Emitter<string>());
 	let dynamicSocketInfo: IAgentHostSocketInfo | undefined;
 	const configuredWebSocketServer = new DeferredPromise<void>();
 	const clientConnections = instantiationService.invokeFunction(accessor => accessor.get(IAgentHostClientConnectionService));
 	const connectionTrackerService: IConnectionTrackerService = {
 		onDidChangeConnectionCount: connectionCountEmitter.event,
 		onDidChangeGitHubEnvironmentRegistered: githubEnvironmentRegisteredEmitter.event,
+		onDidWithdrawGitHubEnvironmentForPolicy: githubEnvironmentPolicyWithdrawnEmitter.event,
 		onDidChangeRemoteDeviceCount: clientConnections.onDidChangeRemoteDeviceCount,
 		getRemoteDeviceCount: async () => clientConnections.getRemoteDeviceCount(),
 		waitForConfiguredWebSocketServer: () => configuredWebSocketServer.p,
@@ -463,6 +465,7 @@ async function startAgentHost(): Promise<void> {
 		},
 	);
 	management.setMissionControl(missionControl.environment);
+	protocolIngressDisposables.add(missionControl.environment.onDidWithdrawForPolicy(reason => githubEnvironmentPolicyWithdrawnEmitter.fire(reason)));
 	server.registerChannel(AgentHostIpcChannels.Management, ProxyChannel.fromService(management, disposables));
 	if (!(server instanceof UtilityProcessServer)) {
 		// No client of this channel watches the device count, so emissions must not accumulate before one listens.

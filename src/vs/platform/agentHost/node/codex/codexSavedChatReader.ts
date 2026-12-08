@@ -20,7 +20,7 @@ import { toCodexModelSelectionId } from '../../common/codexModelSelection.js';
 import { replayThreadToTurns } from './codexReplayMapper.js';
 import { readCodexRolloutMetadata } from './codexRolloutMetadata.js';
 import { readCodexSavedThreadFromDisk } from './codexSavedThreadReader.js';
-import { CodexSdkPackage, codexBinaryTriple, codexPackageSuffix, resolveCodexBinaryPath, resolveCodexDevSdkRoot } from './codexSdk.js';
+import { CodexSdkPackage, codexBinaryTriple, codexPackageSuffix, resolveCodexBinaryPath, resolveCodexLocalSdkRoot } from './codexSdk.js';
 import { CodexSessionMetadataStore } from './codexSessionMetadataStore.js';
 import type { Thread } from './protocol/generated/v2/Thread.js';
 
@@ -69,7 +69,7 @@ export class CodexSavedChatReader implements IAgentHostSavedChatReader {
 	protected async _readThread(threadId: string, token: CancellationToken): Promise<Thread> {
 		const root = this._sdkDownloader.isAvailable(CodexSdkPackage)
 			? await this._sdkDownloader.resolveInstalledSdkRoot(CodexSdkPackage)
-			: await resolveCodexDevSdkRoot();
+			: await resolveCodexLocalSdkRoot();
 		throwIfCancelled(token);
 		const target = codexPackageSuffix(process.platform, process.arch);
 		const triple = target && codexBinaryTriple(target);

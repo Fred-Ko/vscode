@@ -23,7 +23,7 @@ import { IOpenerService } from '../../../../../../../platform/opener/common/open
 import { getModelContextWindowTotal, ILanguageModelChatMetadata, ILanguageModelChatMetadataAndIdentifier } from '../../../../common/languageModels.js';
 import { formatModelCost, getCreditsPerMillionTokensLabel, getMaxContextLabel, getModelCostMetrics, renderModelDescription } from './modelPickerDetails.js';
 import { createMessageBanner, HYDRA_FUSION_LEARN_MORE_URL, repeatsMessageBanner } from './modelPickerHover.js';
-import { getChangedModelConfigProperties, getModelConfigChoices, getModelConfigProperty, getModelConfigValueLabel, IModelConfigProperty, IModelConfigurationAccess, isExtendedContext, MODEL_CONFIG_GROUP_CONTEXT, MODEL_CONFIG_GROUP_EFFORT, ModelConfigChangeListener, setModelConfigValues } from './modelPickerModelConfig.js';
+import { getChangedModelConfigProperties, getModelConfigChoices, getModelConfigProperty, getModelConfigValueLabel, IModelConfigProperty, IModelConfigurationAccess, isExtendedContext, MODEL_CONFIG_GROUP_CONTEXT, MODEL_CONFIG_GROUP_EFFORT, MODEL_CONFIG_GROUP_SPEED, ModelConfigChangeListener, setModelConfigValues } from './modelPickerModelConfig.js';
 import { getCategoryLabel, getPriceCategoryLabel, getRoutingModelBadge, isAutoModel, isHighCostCategory, isHydraFusionModel, isMultiplierPricing } from './modelPickerPresentation.js';
 import { IModelSpeedVariants } from './modelPickerVariants.js';
 import { getOrganizationDefaultDescription } from './modelPickerBadges.js';
@@ -235,7 +235,7 @@ export class ModelCard extends DisposableStore {
 	}
 
 	focus(): void {
-		const control = this._groupControls.get(MODEL_CONFIG_GROUP_EFFORT) ?? this._groupControls.get(MODEL_CONFIG_GROUP_CONTEXT);
+		const control = this._groupControls.get(MODEL_CONFIG_GROUP_EFFORT) ?? this._groupControls.get(MODEL_CONFIG_GROUP_CONTEXT) ?? this._groupControls.get(MODEL_CONFIG_GROUP_SPEED);
 		if (control) {
 			control.focusActiveItem();
 		} else {
@@ -362,6 +362,7 @@ export class ModelCard extends DisposableStore {
 		const isRoutingModel = isAuto || isHydraFusionModel(model);
 		const effort = this._configProperty(MODEL_CONFIG_GROUP_EFFORT);
 		const context = this._configProperty(MODEL_CONFIG_GROUP_CONTEXT);
+		const speed = this._configProperty(MODEL_CONFIG_GROUP_SPEED);
 
 		this._renderHeader();
 		if (this._options.organizationDefaultModel) {
@@ -404,6 +405,9 @@ export class ModelCard extends DisposableStore {
 		} else if (this._options.modelChoices) {
 			// Tiers that are separate models take the place of the thinking effort setting.
 			this._renderModelChoiceSection(this._options.modelChoices.ariaLabel, this._options.modelChoices.choices, MODEL_CONFIG_GROUP_EFFORT);
+		}
+		if (speed) {
+			this._renderChoiceSection(speed, MODEL_CONFIG_GROUP_SPEED, speed.schema.title ?? localize('chat.speed.header', "응답 속도"));
 		}
 		if (context) {
 			this._renderContextSection(context);

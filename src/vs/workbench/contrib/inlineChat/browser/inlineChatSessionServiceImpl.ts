@@ -5,7 +5,7 @@
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { CancellationError, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
-import { Disposable, dispose, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ResourceMap } from '../../../../base/common/map.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { autorun, observableFromEvent, observableValue } from '../../../../base/common/observable.js';
@@ -54,6 +54,7 @@ export class InlineChatSessionServiceImpl implements IInlineChatSessionService {
 	readonly #inlineChatSessionResolver: IInlineChatSessionResolver;
 	readonly #instantiationService: IInstantiationService;
 	readonly #chatEditingService: IChatEditingService;
+	readonly #configurationService: IConfigurationService;
 
 	constructor(
 		@IChatService chatService: IChatService,
@@ -61,19 +62,25 @@ export class InlineChatSessionServiceImpl implements IInlineChatSessionService {
 		@IInlineChatSessionResolver inlineChatSessionResolver: IInlineChatSessionResolver,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IChatEditingService chatEditingService: IChatEditingService,
+		@IConfigurationService configurationService: IConfigurationService,
 	) {
 		this.#chatService = chatService;
 		this.#inlineChatSessionResolver = inlineChatSessionResolver;
 		this.#instantiationService = instantiationService;
 		this.#chatEditingService = chatEditingService;
-		// Listen for agent changes and dispose all sessions when there is no agent
+		this.#configurationService = configurationService;
+		// Only legacy sessions depend on the default extension-host inline agent.
 		const agentObs = observableFromEvent(this, chatAgentService.onDidChangeAgents, () => chatAgentService.getDefaultAgent(ChatAgentLocation.EditorInline));
 		this.#store.add(autorun(r => {
 			const agent = agentObs.read(r);
 			if (!agent) {
-				// No agent available, dispose all sessions
-				dispose(this.#sessions.values());
-				this.#sessions.clear();
+				// Agent Host sessions own their participant independently.
+				for (const [uri, session] of this.#sessions) {
+					if (!session.lockToAgent) {
+						session.dispose();
+						this.#sessions.delete(uri);
+					}
+				}
 			}
 		}));
 	}
@@ -94,6 +101,9 @@ export class InlineChatSessionServiceImpl implements IInlineChatSessionService {
 		this.#onWillStartSession.fire(editor);
 
 		const isAgentHostEligible = uri.scheme === Schemas.file && !isNotebook;
+		if (this.#configurationService.getValue<string>(InlineChatConfigKeys.Agent) === 'codex' && !isAgentHostEligible) {
+			throw new Error(localize('codexInlineFileRequired', "Codex 인라인 수정은 저장된 로컬 파일에서 사용할 수 있습니다."));
+		}
 		const resolution = isAgentHostEligible
 			? await this.#inlineChatSessionResolver.resolve(token, model.getLanguageId(), uri)
 			: undefined;
@@ -308,11 +318,14 @@ export class InlineChatEnabler {
 
 		const agentObs = observableFromEvent(this, chatAgentService.onDidChangeAgents, () => chatAgentService.getDefaultAgent(ChatAgentLocation.EditorInline));
 		const notebookAgentObs = observableFromEvent(this, chatAgentService.onDidChangeAgents, () => chatAgentService.getDefaultAgent(ChatAgentLocation.Notebook));
+		const selectedAgentObs = observableConfigValue<string>(InlineChatConfigKeys.Agent, 'default', configService);
+		const aiDisabledObs = observableConfigValue<boolean>('chat.disableAIFeatures', false, configService);
 		const notebookAgentConfigObs = observableConfigValue(InlineChatConfigKeys.NotebookAgent, false, configService);
 
 		this.#store.add(autorun(r => {
 			const agent = agentObs.read(r);
-			if (!agent) {
+			const useCodex = selectedAgentObs.read(r) === 'codex';
+			if (aiDisabledObs.read(r) || (!agent && !useCodex)) {
 				this.#ctxHasProvider.reset();
 			} else {
 				this.#ctxHasProvider.set(true);

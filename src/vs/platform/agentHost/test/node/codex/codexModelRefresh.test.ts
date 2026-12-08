@@ -1405,6 +1405,23 @@ suite('CodexAgent model refresh', () => {
 		}]);
 	});
 
+	test('publishes native speed options from model discovery without Copilot models', async () => {
+		const agent = createAgent(disposables, async () => []);
+		const connection = createChatGPTConnection();
+		agent['_connection'] = {
+			...connection,
+			client: { request: async (method: string) => method === 'model/list' ? {
+				...modelListResponse,
+				data: modelListResponse.data.map(model => ({ ...model, serviceTiers: [{ id: 'priority', name: 'Fast', description: 'Faster responses' }], defaultServiceTier: 'priority' })),
+			} : connection.client.request(method) },
+		} as never;
+		await agent.refreshModels();
+		const speed = agent.models.get()[0].configSchema?.properties.serviceTier;
+		assert.deepStrictEqual({ values: speed?.enum, labels: speed?.enumLabels, default: speed?.default }, {
+			values: ['default', 'priority'], labels: ['기본 속도', 'Fast'], default: 'priority',
+		});
+	});
+
 	test('publishes context size options for ChatGPT subscription models without Copilot models', async () => {
 		const agent = createAgent(disposables, async () => []);
 		agent['_connection'] = {

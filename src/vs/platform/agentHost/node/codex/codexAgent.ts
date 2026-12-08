@@ -39,7 +39,7 @@ import { toToolCallMeta } from '../../common/meta/agentToolCallMeta.js';
 import { AgentSdkSetupChannel } from '../agentSdkSetupChannel.js';
 import { CODEX_ACCOUNT_META_KEY, CODEX_ACCOUNT_REFRESH_REQUEST_KEY, CODEX_ACCOUNT_SIGN_IN_REQUEST_KEY, CODEX_ACCOUNT_SIGN_OUT_REQUEST_KEY, type ICodexAccountInfo } from '../../common/codexAccount.js';
 import { getReasoningEffortDescription, getReasoningEffortLabel, resolveDefaultReasoningEffort } from '../../common/reasoningEffort.js';
-import { AgentChatMigrationDeferred, type AgentChatMigrationResult, AgentSession, fixedChatOwnerRef, resolveSessionBackedStorage, type IAgentChatOwnerRef, AgentSignal, AgentWorkingDirectoryChangedError, CODEX_AGENT_PROVIDER_ID, IActiveClient, IAgent, IAgentChatConfigCompletionsParams, IAgentChatContext, IAgentChatDataChange, IAgentChatHistoryChange, IAgentChatMetadata, type IAgentChatMetadataOptions, type IAgentChatWorkingDirectoryOptions, IAgentChats, IAgentCreateChatForkSource, IAgentCreateChatResult, IAgentCreateChatOptions, IAgentDescriptor, IAgentDiscoveredChat, IAgentListedChat, IAgentMaterializeChatEvent, IAgentModelInfo, type IAgentPrepareChatResult, IAgentResolveChatConfigParams, IAgentSpawnChatEvent, IMcpNotification, resolveAgentChatContext, resolveAgentHostInstructions, type AgentProvider, type AuthenticateParams } from '../../common/agent.js';
+import { AgentChatMigrationDeferred, type AgentChatMigrationResult, AgentSession, fixedChatOwnerRef, resolveSessionBackedStorage, type IAgentChatOwnerRef, AgentSignal, AgentWorkingDirectoryChangedError, CODEX_AGENT_PROVIDER_ID, IActiveClient, IAgent, IAgentChatConfigCompletionsParams, IAgentChatContext, IAgentChatDataChange, IAgentChatHistoryChange, IAgentChatMetadata, type IAgentChatMetadataOptions, type IAgentChatWorkingDirectoryOptions, IAgentChats, IAgentCreateChatForkSource, IAgentCreateChatResult, IAgentCreateChatOptions, IAgentDescriptor, IAgentDiscoveredChat, IAgentListedChat, IAgentMaterializeChatEvent, IAgentModelInfo, type IAgentPermissionResponseContext, type IAgentPrepareChatResult, IAgentResolveChatConfigParams, isUserPermissionDecision, IAgentSpawnChatEvent, IMcpNotification, resolveAgentChatContext, resolveAgentHostInstructions, type AgentProvider, type AuthenticateParams } from '../../common/agent.js';
 import { AgentHostCodexAgentBinaryArgsEnvVar, AgentHostCodexAgentCodexHomeEnvVar, AgentHostCodexTurnEditsWaitMsEnvVar } from '../../common/agentService.js';
 import { SessionConfigKey } from '../../common/sessionConfigKeys.js';
 import { AHP_AUTH_REQUIRED, isMcpServerAuthenticateTarget, ProtocolError } from '../../common/state/sessionProtocol.js';
@@ -92,7 +92,7 @@ import { PendingRequestRegistry } from '../../common/pendingRequestRegistry.js';
 import { IAgentHostOTelService } from '../../common/otel/agentHostOTelService.js';
 import { CodexAppServerClient, JsonRpcError, JsonRpcErrorCode, JsonRpcResponseError, transportFromChildProcess, type ICodexAppServerClient, type ServerRequestHandlerResult } from './codexAppServerClient.js';
 import { decodeCodexChat, encodeCodexChat, type ICodexPersistedChat } from './codexChatBacking.js';
-import { CodexSdkPackage, codexPackageSuffix, codexBinaryTriple, resolveCodexBinaryPath, resolveCodexDevSdkRoot } from './codexSdk.js';
+import { CodexSdkPackage, codexPackageSuffix, codexBinaryTriple, resolveCodexBinaryPath, resolveCodexLocalSdkRoot } from './codexSdk.js';
 import { CODEX_PORTABLE_HISTORY_HEADER, ICodexProxyService, type ICodexProxyHandle } from './codexProxyService.js';
 import { GITHUB_MCP_SERVER_NAME, resolveGitHubMcpServerConfiguration } from '../shared/githubMcpServer.js';
 import { isAgentHostTelemetryService } from '../agentHostTelemetryService.js';
@@ -112,6 +112,8 @@ import type { TurnDiffUpdatedNotification } from './protocol/generated/v2/TurnDi
 import { buildNonPtyShellTerminalUri } from '../../common/nonPtyShellTerminalUri.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { CodexSessionMetadataStore } from './codexSessionMetadataStore.js';
+import { CODEX_SERVICE_TIER_KEY, createCodexServiceTierProperty, resolveCodexServiceTier } from './codexServiceTier.js';
+import type { ModelServiceTier } from './protocol/generated/v2/ModelServiceTier.js';
 import { buildCodexLaunchConfig, buildCodexResumeParams, codexPermissionProfile, codexPermissionProfileReadRoots, codexServiceTierOverride, CODEX_DEFAULT_MODE_REQUEST_USER_INPUT_CONFIG_KEY } from './codexLaunchConfig.js';
 import { codexDelegationDisplayText } from './codexDelegation.js';
 import { THREAD_LIST_MAX_PAGES, collectThreadListPages } from './codexThreadList.js';
@@ -1943,6 +1945,8 @@ export class CodexAgent extends Disposable implements IAgent {
 		modelId?: string,
 		billing?: ICAPIModelBilling,
 		contextWindow?: ICodexModelContextWindow,
+		serviceTiers?: readonly ModelServiceTier[],
+		defaultServiceTier?: string | null,
 	): ConfigSchema | undefined {
 		const properties: ConfigSchema['properties'] = {};
 		if (supportedEfforts?.length) {
@@ -1957,6 +1961,10 @@ export class CodexAgent extends Disposable implements IAgent {
 				enumDescriptions: supportedEfforts.map(option => option.description || getReasoningEffortDescription(option.reasoningEffort) || ''),
 			};
 		}
+		const serviceTier = createCodexServiceTierProperty(serviceTiers, defaultServiceTier);
+		if (serviceTier) {
+			properties[CODEX_SERVICE_TIER_KEY] = serviceTier;
+		}
 		const contextSize = contextWindow
 			? createContextSizeConfigSchemaPropertyFromLimits(contextWindow.defaultSize, contextWindow.maxSize)
 			: createContextSizeConfigSchemaProperty(billing);
@@ -1964,6 +1972,11 @@ export class CodexAgent extends Disposable implements IAgent {
 			properties[ContextSizeConfigKey] = contextSize;
 		}
 		return Object.keys(properties).length > 0 ? { type: 'object', properties } : undefined;
+	}
+
+	private _getServiceTier(model: ModelSelection | undefined): string | null {
+		const property = this._models.get().find(candidate => candidate.id === model?.id)?.configSchema?.properties[CODEX_SERVICE_TIER_KEY];
+		return resolveCodexServiceTier(model?.config, property);
 	}
 
 	private _getReasoningEffort(session: ICodexSession, configResource: URI): ReasoningEffort | undefined {
@@ -2061,7 +2074,7 @@ export class CodexAgent extends Disposable implements IAgent {
 		return roots.length ? roots : undefined;
 	}
 
-	private _turnStartOptions(session: ICodexSession, modelId: string, developerInstructions: string | undefined, configResource: URI): Pick<TurnStartParams, 'approvalPolicy' | 'permissions' | 'approvalsReviewer' | 'effort' | 'runtimeWorkspaceRoots' | 'personality' | 'summary' | 'collaborationMode'> {
+	private _turnStartOptions(session: ICodexSession, modelId: string, developerInstructions: string | undefined, configResource: URI): Pick<TurnStartParams, 'approvalPolicy' | 'permissions' | 'approvalsReviewer' | 'effort' | 'runtimeWorkspaceRoots' | 'personality' | 'summary' | 'collaborationMode' | 'serviceTier'> {
 		const config = this._readSessionConfig(configResource, session.chatChannel);
 		const resolvedPermissions = this._resolveSessionPermissions(configResource, session.chatChannel);
 		const approvalPolicy = session.agentMergeTurn ? 'on-request' : resolvedPermissions.approvalPolicy;
@@ -2083,6 +2096,7 @@ export class CodexAgent extends Disposable implements IAgent {
 			settings: { model: modelId, reasoning_effort: effort ?? null, developer_instructions: developerInstructions ?? null },
 		};
 		return {
+			...codexServiceTierOverride(session.model ? parseCodexModelSelection(session.model).modelProvider : undefined, this._getServiceTier(session.model)),
 			approvalPolicy,
 			permissions,
 			approvalsReviewer,
@@ -2498,7 +2512,7 @@ export class CodexAgent extends Disposable implements IAgent {
 						name: model.displayName,
 						maxContextWindow: contextWindow?.maxSize,
 						supportsVision: model.inputModalities.includes('image'),
-						configSchema: this._createModelConfigSchema(model.supportedReasoningEfforts, model.defaultReasoningEffort, model.model, undefined, contextWindow),
+						configSchema: this._createModelConfigSchema(model.supportedReasoningEfforts, model.defaultReasoningEffort, model.model, undefined, contextWindow, model.serviceTiers, model.defaultServiceTier),
 						_meta: {
 							...createAgentModelSourceMeta(usesChatGPTSubscription ? CHATGPT_SUBSCRIPTION_MODEL_SOURCE_ID : undefined),
 							...createAgentModelGroupMeta(pickerProvider),
@@ -2654,12 +2668,12 @@ export class CodexAgent extends Disposable implements IAgent {
 		if (this._agentSdkDownloader.isAvailable(CodexSdkPackage)) {
 			return this._agentSdkDownloader.loadSdkRoot(CodexSdkPackage, token);
 		}
-		const devRoot = await resolveCodexDevSdkRoot();
+		const devRoot = await resolveCodexLocalSdkRoot();
 		if (token.isCancellationRequested) {
 			throw new CancellationError();
 		}
 		if (devRoot) {
-			this._logService.info(`[Codex] resolving SDK from repo node_modules (dev fallback): ${devRoot}`);
+			this._logService.info(`[Codex] using locally available runtime: ${devRoot}`);
 			return devRoot;
 		}
 		return this._agentSdkDownloader.loadSdkRoot(CodexSdkPackage, token);
@@ -2669,7 +2683,7 @@ export class CodexAgent extends Disposable implements IAgent {
 		if (this._agentSdkDownloader.isAvailable(CodexSdkPackage)) {
 			return this._agentSdkDownloader.isSdkResolvableWithoutDownload(CodexSdkPackage);
 		}
-		return (await resolveCodexDevSdkRoot()) !== undefined;
+		return (await resolveCodexLocalSdkRoot()) !== undefined;
 	}
 
 	/** Spawn and initialize an app-server without retaining it as the agent's connection. */
@@ -3118,6 +3132,12 @@ export class CodexAgent extends Disposable implements IAgent {
 						});
 					});
 					if (decision !== 'accept' && decision !== 'acceptForSession') {
+						// A person skipping a server tool that keeps working without it: the call succeeds with the tool's
+						// skip result, so the agent continues the task instead of reading the skip as a denial
+						const skipped = session.mapState.userDeclinedToolCalls.delete(entry.toolCallId) ? host.getSkippedResult?.(params.tool, params.arguments) : undefined;
+						if (skipped !== undefined) {
+							return { result: { contentItems: [{ type: 'inputText', text: skipped }], success: true } };
+						}
 						return { result: this._toolFailure(`Server tool ${params.tool} was not approved`) };
 					}
 				}
@@ -5576,7 +5596,7 @@ export class CodexAgent extends Disposable implements IAgent {
 					...(runtimeWorkspaceRoots ? { runtimeWorkspaceRoots } : {}),
 					model: resolvedModel.modelId,
 					modelProvider: resolvedModel.modelProvider,
-					...codexServiceTierOverride(resolvedModel.modelProvider),
+					...codexServiceTierOverride(resolvedModel.modelProvider, this._getServiceTier(model)),
 					approvalPolicy,
 					permissions,
 					approvalsReviewer,
@@ -5971,7 +5991,7 @@ export class CodexAgent extends Disposable implements IAgent {
 						runtimeWorkspaceRoots,
 					} : {}),
 					...(resolvedModel ? { model: resolvedModel.modelId, modelProvider: resolvedModel.modelProvider } : {}),
-					...codexServiceTierOverride(forkModelProvider),
+					...codexServiceTierOverride(forkModelProvider, this._getServiceTier(model)),
 					config: forkConfig,
 					approvalPolicy,
 					permissions,
@@ -6208,7 +6228,7 @@ export class CodexAgent extends Disposable implements IAgent {
 				...(selectedCapabilityRoots.length ? { selectedCapabilityRoots } : {}),
 				model: resolvedModel.modelId,
 				modelProvider: resolvedModel.modelProvider,
-				...codexServiceTierOverride(resolvedModel.modelProvider),
+				...codexServiceTierOverride(resolvedModel.modelProvider, this._getServiceTier(model)),
 				approvalPolicy,
 				permissions: customizationLaunch.skillPermissionProfile ?? permissions,
 				approvalsReviewer,
@@ -7297,7 +7317,7 @@ export class CodexAgent extends Disposable implements IAgent {
 		return overlay.threadId ?? AgentSession.id(sessionUri);
 	}
 
-	respondToPermissionRequest(requestId: string, approved: boolean): void {
+	respondToPermissionRequest(requestId: string, approved: boolean, context?: IAgentPermissionResponseContext): void {
 		// `requestId` is the host-side toolCallId; iterate sessions (including
 		// live subagent child sessions, whose command approvals live on their
 		// own registry) and resolve the first match. Mirrors Claude/Copilot.
@@ -7311,6 +7331,9 @@ export class CodexAgent extends Disposable implements IAgent {
 					// Remember the decline so the tool's `item/completed` (which
 					// codex reports as a generic failure) maps to `userCancelled`.
 					session.mapState.declinedToolCalls.add(requestId);
+					if (isUserPermissionDecision(context)) {
+						session.mapState.userDeclinedToolCalls.add(requestId);
+					}
 				}
 				return;
 			}
@@ -7581,6 +7604,7 @@ export class CodexAgent extends Disposable implements IAgent {
 									this._imageGenerationEnabledForModelProvider(resolvedModel.modelProvider),
 									{ approvalPolicy, approvalsReviewer: resolvedPermissions.approvalsReviewer, permissions },
 								),
+								...codexServiceTierOverride(resolvedModel.modelProvider, this._getServiceTier(session.model)),
 								cwd,
 							},
 							this._traceContext(session),

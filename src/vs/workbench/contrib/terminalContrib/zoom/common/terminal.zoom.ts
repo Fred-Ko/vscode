@@ -27,3 +27,9 @@ export const terminalZoomConfiguration: IStringDictionary<IConfigurationProperty
 		default: false
 	},
 };
+
+export const defaultTerminalZoomCommandsToSkipShell = [
+	TerminalZoomCommandId.FontZoomIn,
+	TerminalZoomCommandId.FontZoomOut,
+	TerminalZoomCommandId.FontZoomReset,
+];

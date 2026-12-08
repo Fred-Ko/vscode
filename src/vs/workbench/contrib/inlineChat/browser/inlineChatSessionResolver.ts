@@ -5,6 +5,8 @@
 
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
+import { localize } from '../../../../nls.js';
+import { InlineChatConfigKeys } from '../common/inlineChat.js';
 import { URI } from '../../../../base/common/uri.js';
 import { withChatSurfaceMeta } from '../../../../platform/agentHost/common/meta/agentChatSurfaceMeta.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -55,12 +57,14 @@ export class InlineChatSessionResolver implements IInlineChatSessionResolver {
 
 		const meta = getInlineChatSessionMeta(languageId, targetUri);
 		let modelRef: IChatModelReference | undefined;
-		const agentHostEnabled = this._configurationService.getValue<boolean>(ChatConfiguration.InlineChatAgentHostEnabled) === true;
-		const contribution = agentHostEnabled ? this._chatSessionsService.getChatSessionContribution(SessionType.AgentHostCopilot) : undefined;
+		const useCodex = this._configurationService.getValue<string>(InlineChatConfigKeys.Agent) === 'codex';
+		const sessionType = useCodex ? SessionType.AgentHostCodex : SessionType.AgentHostCopilot;
+		const agentHostEnabled = useCodex || this._configurationService.getValue<boolean>(ChatConfiguration.InlineChatAgentHostEnabled) === true;
+		const contribution = agentHostEnabled ? this._chatSessionsService.getChatSessionContribution(sessionType) : undefined;
 		const didAttemptAgentHost = contribution?.locations?.includes(ChatAgentLocation.EditorInline) === true;
 		if (didAttemptAgentHost) {
 			try {
-				const item = await this._chatSessionsService.createNewChatSessionItem(SessionType.AgentHostCopilot, {
+				const item = await this._chatSessionsService.createNewChatSessionItem(sessionType, {
 					prompt: '',
 					isEphemeral: true,
 					_meta: meta,
@@ -68,6 +72,9 @@ export class InlineChatSessionResolver implements IInlineChatSessionResolver {
 				modelRef = item && await this._chatService.acquireOrLoadSession(item.resource, ChatAgentLocation.EditorInline, token, 'InlineChatSessionResolver#resolve');
 			} catch (error) {
 				if (isCancellationError(error) || token.isCancellationRequested) {
+					throw error;
+				}
+				if (useCodex) {
 					throw error;
 				}
 				onUnexpectedError(error);
@@ -81,6 +88,10 @@ export class InlineChatSessionResolver implements IInlineChatSessionResolver {
 
 		if (modelRef) {
 			return { modelRef, lockToAgent: contribution };
+		}
+
+		if (useCodex) {
+			throw new Error(localize('inlineChatCodexUnavailable', "Codex를 준비하지 못했습니다. Codex 연결을 확인하거나 명령 팔레트에서 “Codex: ChatGPT 로그인”을 실행한 뒤 다시 시도하세요."));
 		}
 
 		modelRef = this._chatService.startNewLocalSession(ChatAgentLocation.EditorInline, {

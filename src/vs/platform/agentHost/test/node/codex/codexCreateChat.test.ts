@@ -484,6 +484,38 @@ suite('CodexAgent createChat', () => {
 
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('sends a native speed on thread creation and clears it on the next standard-speed turn', async () => {
+		const agent = await createAgent(disposables, { sdkResolvableWithoutDownload: true });
+		const modelId = toCodexModelSelectionId('openai', 'native-test');
+		agent['_models'].set([{ id: modelId, provider: 'codex', name: 'Native Test', supportsVision: false, configSchema: {
+			type: 'object', properties: { serviceTier: { type: 'string', title: '응답 속도', enum: ['default', 'priority'], default: 'default' } },
+		} }], undefined);
+		const peer = disposables.add(createTestPeer());
+		connectPeer(agent, peer);
+		const sessionUri = AgentSession.uri('codex', 'native-speed');
+		const chat = URI.parse(buildDefaultChatUri(sessionUri));
+		const folder = URI.file('/repo/speed');
+		const context = hostChatContext(sessionUri, chat);
+		await createSessionBackedChat(agent, chat, context, { workingDirectories: [folder], model: { id: modelId, config: { serviceTier: 'priority' } } });
+		const entry = agent['_sessions'].get('native-speed')!;
+		const start = await readNextRequest(peer.outbound);
+		peer.push({ id: start.id, result: { thread: { id: 'speed-thread', cwd: folder.fsPath } } });
+		await entry.materializePromise;
+		const send = async (turnId: string) => {
+			const sending = agent.chats.sendMessage(chat, 'hello', [folder], undefined, turnId, undefined, undefined, context);
+			const turn = await readNextRequest(peer.outbound);
+			peer.push({ id: turn.id, result: {} });
+			await sending;
+			return { method: turn.method, serviceTier: turn.params.serviceTier };
+		};
+		const fast = await send('fast-turn');
+		entry.model = { id: modelId, config: { serviceTier: 'default' } };
+		const standard = await send('standard-turn');
+		assert.deepStrictEqual({ start: { method: start.method, serviceTier: start.params.serviceTier }, fast, standard }, {
+			start: { method: 'thread/start', serviceTier: 'priority' }, fast: { method: 'turn/start', serviceTier: 'priority' }, standard: { method: 'turn/start', serviceTier: null },
+		});
+	});
+
 	test('advertises chat fork and side-chat support', async () => {
 		const agent = await createAgent(disposables);
 
