@@ -6,6 +6,58 @@ set -eu
 fail() { printf '오류: %s\n' "$*" >&2; exit 1; }
 fetch() { curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --proto '=https' --proto-redir '=https' "$@"; }
 
+running_app_pids() {
+	processes=$(ps -ax -o pid= -o command=) || fail '실행 중인 앱을 확인하지 못했습니다.'
+	printf '%s\n' "$processes" | awk -v app="$target/Contents/MacOS/Code - OSS" '
+		{ pid = $1; command = $0; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", command) }
+		command == app || index(command, app " ") == 1 { print pid }
+	'
+}
+
+confirm_app_exit() {
+	app_pids=$(running_app_pids)
+	[ -n "$app_pids" ] || return 0
+	if ! ( : <>/dev/tty ) 2>/dev/null; then
+		fail '종료 여부를 확인할 터미널이 없습니다. 설치 대상의 Code - OSS를 종료한 뒤 다시 실행하세요.'
+	fi
+	exec 3<>/dev/tty
+	printf 'Code - OSS가 실행 중입니다. 종료하고 업데이트할까요? [y/N] ' >&3
+	answer=
+	IFS= read -r answer <&3 || answer=
+	exec 3>&-
+	exec 3<&-
+	case "$answer" in
+		y|Y|[yY][eE][sS]|예|네) ;;
+		*) printf '설치를 취소했습니다. 기존 앱을 유지합니다.\n'; exit 0 ;;
+	esac
+
+	printf '앱의 정상 종료를 기다립니다. 저장 안내가 표시되면 처리해 주세요.\n'
+	# PID로 대상을 지정해 다른 경로에 설치된 앱에는 종료를 요청하지 않습니다.
+	# terminate는 정상 종료 요청이며, 저장 확인을 우회하거나 강제 종료하지 않습니다.
+	if ! osascript -l JavaScript - $app_pids <<'JAVASCRIPT'
+ObjC.import('AppKit');
+function run(pids) {
+	for (const pid of pids) {
+		const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
+		if (!app.isNil() && !app.terminate) {
+			throw new Error('정상 종료 요청이 거부되었습니다.');
+		}
+	}
+}
+JAVASCRIPT
+	then
+		fail '앱에 정상 종료를 요청하지 못했습니다. 기존 앱을 유지합니다.'
+	fi
+	quit_wait_seconds=0
+	app_pids=$(running_app_pids)
+	while [ -n "$app_pids" ]; do
+		[ "$quit_wait_seconds" -lt 60 ] || fail '앱 종료가 완료되지 않았습니다. 저장 안내나 종료 취소 여부를 확인한 뒤 다시 실행하세요. 기존 앱을 유지합니다.'
+		sleep 1
+		quit_wait_seconds=$((quit_wait_seconds + 1))
+		app_pids=$(running_app_pids)
+	done
+}
+
 main() {
 	version=latest
 	while [ "$#" -gt 0 ]; do
@@ -60,15 +112,13 @@ main() {
 		bin_dir=${CODE_OSS_BIN_DIR:-"$HOME/.local/bin"}
 		target="$install_dir/Code - OSS.app"
 		[ ! -L "$target" ] || fail '설치 대상이 심볼릭 링크입니다. 실제 설치 경로를 지정하세요.'
-		if ps -ax -o command= | awk -v app="$target/Contents/MacOS/Code - OSS" '$0 == app || index($0, app " ") == 1 { found = 1 } END { exit !found }'; then
-			fail '설치 대상의 Code - OSS를 종료한 뒤 다시 실행하세요.'
-		fi
 		mkdir -p "$install_dir" "$bin_dir"
 		if [ -e "$bin_dir/code-oss" ] && [ ! -L "$bin_dir/code-oss" ]; then fail 'code-oss 명령 위치에 기존 파일이 있어 덮어쓰지 않았습니다.'; fi
 		stage=$(mktemp -d "$install_dir/.code-oss-install.XXXXXX")
 		ditto -x -k "$temporary/$asset" "$stage"
 		[ -f "$stage/Code - OSS.app/Contents/Info.plist" ] || fail '압축 파일에 Code - OSS.app이 없습니다.'
 		codesign --verify --deep --strict "$stage/Code - OSS.app"
+		confirm_app_exit
 		if [ -e "$target" ]; then mv "$target" "$stage/previous.app"; fi
 		mv "$stage/Code - OSS.app" "$target"
 		ln -sfn "$target/Contents/Resources/app/bin/code" "$bin_dir/code-oss"

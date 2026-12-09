@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """네트워크·관리자 권한 없이 실제 설치 스크립트의 실패 경로와 교체 동작을 검증합니다."""
 import hashlib
+import fcntl
 import os
 from pathlib import Path
+import pty
+import select
 import subprocess
 import tempfile
+import termios
+import time
 import unittest
 
 INSTALLER = Path(__file__).with_name('install.sh').resolve()
@@ -46,7 +51,21 @@ else:(pathlib.Path(args[args.index('--output')+1])).write_bytes((r/'payload'/url
 print(os.environ['TEST_SYSTEM' if sys.argv[1]=='-s' else 'TEST_ARCH'])
 ''')
         self.mock('id', 'print(0)\n')
-        self.mock('ps', 'pass\n')
+        self.mock('ps', '''import os,pathlib
+r=pathlib.Path(os.environ['FIXTURE_ROOT'])
+if os.environ.get('APP_RUNNING') and (os.environ.get('STAY_RUNNING') or not (r/'quit-requested').exists()):
+    for pid in ['123', '456']:
+        print(pid+' '+os.environ['CODE_OSS_INSTALL_DIR']+'/Code - OSS.app/Contents/MacOS/Code - OSS --test')
+if os.environ.get('OTHER_APP_RUNNING'):
+    print('789 /other/Code - OSS.app/Contents/MacOS/Code - OSS')
+''')
+        self.mock('osascript', '''import os,pathlib,sys
+r=pathlib.Path(os.environ['FIXTURE_ROOT'])
+with (r/'commands.log').open('a') as f:f.write('osascript '+' '.join(sys.argv[1:])+'\\n')
+if os.environ.get('FAIL_QUIT'):sys.exit(1)
+(r/'quit-requested').touch()
+''')
+        self.mock('sleep', 'pass\n')
         self.mock('dnf', '''import os,pathlib,sys
 r=pathlib.Path(os.environ['FIXTURE_ROOT'])
 with (r/'commands.log').open('a') as f:f.write('dnf '+' '.join(sys.argv[1:])+'\\n')
@@ -74,7 +93,60 @@ shutil.move(str(source),str(dest))
         (self.payload / 'SHA256SUMS').write_text(''.join(entries))
 
     def run_installer(self, *args):
-        return subprocess.run(['sh', str(INSTALLER), *args], env=self.env, capture_output=True, text=True)
+        return subprocess.run(['sh', str(INSTALLER), *args], env=self.env, capture_output=True,
+                              text=True, start_new_session=True)
+
+    def run_piped_installer(self, answer):
+        """스크립트 표준 입력과 종료 확인에 쓰는 제어 터미널을 분리합니다."""
+        master, slave = pty.openpty()
+
+        def controlling_terminal():
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+        process = subprocess.Popen(['sh'], env=self.env, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   pass_fds=(slave,), preexec_fn=controlling_terminal)
+        os.close(slave)
+        try:
+            process.stdin.write(INSTALLER.read_text())
+            process.stdin.close()
+            process.stdin = None
+            prompt = b''
+            deadline = time.monotonic() + 10
+            while b'[y/N]' not in prompt and time.monotonic() < deadline:
+                if select.select([master], [], [], 0.1)[0]:
+                    prompt += os.read(master, 4096)
+                if process.poll() is not None:
+                    break
+            self.assertIn(b'[y/N]', prompt)
+            os.write(master, (answer + '\n').encode())
+            streams = {process.stdout.fileno(): bytearray(), process.stderr.fileno(): bytearray()}
+            remaining = set(streams)
+            deadline = time.monotonic() + 60
+            while remaining and time.monotonic() < deadline:
+                for descriptor in select.select(list(remaining), [], [], 0.1)[0]:
+                    data = os.read(descriptor, 4096)
+                    if data:
+                        streams[descriptor].extend(data)
+                    else:
+                        remaining.remove(descriptor)
+            self.assertFalse(remaining, '설치 스크립트가 제한 시간 안에 완료되지 않았습니다.')
+            # macOS에서는 제어 터미널을 해제한 뒤 세션 리더를 회수합니다.
+            os.close(master)
+            master = None
+            process.wait(timeout=5)
+            stdout = streams[process.stdout.fileno()].decode()
+            stderr = streams[process.stderr.fileno()].decode()
+            return subprocess.CompletedProcess(['sh'], process.returncode, stdout, stderr)
+        finally:
+            if master is not None:
+                os.close(master)
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            process.stdout.close()
+            process.stderr.close()
 
     def old_app(self):
         self.env.update(TEST_SYSTEM='Darwin', TEST_ARCH='arm64')
@@ -138,6 +210,66 @@ shutil.move(str(source),str(dest))
         self.assertNotEqual(self.run_installer('--version', TAG).returncode, 0)
         self.assertEqual(existing.read_text(), '사용자의 기존 파일')
         self.assertTrue((target / 'previous-version').is_file())
+
+    def test_piped_installer_confirms_quit_on_tty_and_replaces_app(self):
+        target = self.old_app()
+        self.env.update(APP_RUNNING='1', OTHER_APP_RUNNING='1')
+        result = self.run_piped_installer('y')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('osascript -l JavaScript - 123 456\n', self.log.read_text())
+        self.assertTrue((target / 'Contents/Info.plist').is_file())
+        self.assertFalse((target / 'previous-version').exists())
+
+    def test_declining_quit_preserves_the_app(self):
+        for answer in ['', 'n']:
+            with self.subTest(answer=answer):
+                target = self.old_app() if not self.install_dir.exists() else self.install_dir / 'Code - OSS.app'
+                self.env['APP_RUNNING'] = '1'
+                result = self.run_piped_installer(answer)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('설치를 취소했습니다.', result.stdout)
+                self.assertTrue((target / 'previous-version').is_file())
+                self.assertNotIn('osascript ', self.log.read_text())
+                self.assertFalse(list(self.install_dir.glob('.code-oss-install.*')))
+
+    def test_running_app_without_tty_is_not_closed_or_replaced(self):
+        target = self.old_app()
+        self.env['APP_RUNNING'] = '1'
+        result = self.run_installer('--version', TAG)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('종료 여부를 확인할 터미널이 없습니다.', result.stderr)
+        self.assertTrue((target / 'previous-version').is_file())
+        self.assertNotIn('osascript ', self.log.read_text())
+
+    def test_quit_failure_preserves_the_app(self):
+        target = self.old_app()
+        self.env.update(APP_RUNNING='1', FAIL_QUIT='1')
+        result = self.run_piped_installer('yes')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((target / 'previous-version').is_file())
+
+    def test_cancelled_or_delayed_app_quit_never_forces_replacement(self):
+        target = self.old_app()
+        self.env.update(APP_RUNNING='1', STAY_RUNNING='1')
+        result = self.run_piped_installer('y')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('앱 종료가 완료되지 않았습니다.', result.stderr)
+        self.assertTrue((target / 'previous-version').is_file())
+
+    def test_other_app_does_not_trigger_quit(self):
+        self.old_app()
+        self.env['OTHER_APP_RUNNING'] = '1'
+        result = self.run_installer('--version', TAG)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('osascript ', self.log.read_text())
+
+    def test_invalid_download_never_requests_quit(self):
+        target = self.old_app()
+        self.env.update(APP_RUNNING='1', INVALID_SIGNATURE='1')
+        result = self.run_installer('--version', TAG)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((target / 'previous-version').is_file())
+        self.assertNotIn('osascript ', self.log.read_text())
 
 
 if __name__ == '__main__':
