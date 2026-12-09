@@ -109,6 +109,8 @@
 	"command.publish": "Publish Branch...",
 	"command.showOutput": "Show Git Output",
 	"command.ignore": "Add to .gitignore",
+	"command.addToGitIgnore": ".gitignore에 추가",
+	"command.addToGitExclude": ".git/info/exclude에 추가 (로컬 전용)",
 	"command.revealInExplorer": "Reveal in Explorer View",
 	"command.revealFileInOS.linux": "Open Containing Folder",
 	"command.revealFileInOS.mac": "Reveal in Finder",

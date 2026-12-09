@@ -767,6 +767,16 @@
         "enablement": "!operationInProgress"
       },
       {
+        "command": "git.addToGitIgnore",
+        "title": "%command.addToGitIgnore%",
+        "category": "Git"
+      },
+      {
+        "command": "git.addToGitExclude",
+        "title": "%command.addToGitExclude%",
+        "category": "Git"
+      },
+      {
         "command": "git.revealInExplorer",
         "title": "%command.revealInExplorer%",
         "category": "Git"
@@ -1219,7 +1229,27 @@
       }
     ],
     "menus": {
+      "explorer/context": [
+        {
+          "command": "git.addToGitIgnore",
+          "group": "7_modification@1",
+          "when": "config.git.enabled && !git.missing && gitOpenRepositoryCount != 0 && resourceScheme == file && !explorerResourceIsRoot"
+        },
+        {
+          "command": "git.addToGitExclude",
+          "group": "7_modification@2",
+          "when": "config.git.enabled && !git.missing && gitOpenRepositoryCount != 0 && resourceScheme == file && !explorerResourceIsRoot"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "git.addToGitIgnore",
+          "when": "false"
+        },
+        {
+          "command": "git.addToGitExclude",
+          "when": "false"
+        },
         {
           "command": "git.continueInLocalClone",
           "when": "false"
