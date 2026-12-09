@@ -42,7 +42,7 @@ jobs:
       matrix:
         include:
           - name: macOS ARM64
-            runner: macos-15
+            runner: macos-15-intel
             target: darwin-arm64
             arch: arm64
             asset: macos-arm64
@@ -86,7 +86,7 @@ jobs:
             pnpm --dir build install --frozen-lockfile
             source build/azure-pipelines/linux/setup-env.sh
           else
-            test "$(uname -m)" = arm64
+            test "$(uname -m)" = x86_64
           fi
           pnpm install --frozen-lockfile
       - name: 앱 빌드
@@ -102,9 +102,12 @@ jobs:
         run: |
           app='../VSCode-darwin-arm64/Code - OSS.app'
           lipo -archs "$app/Contents/MacOS/Code - OSS" | grep -x arm64
+          APP_PATH="$app" node build/darwin/verify-macho.ts arm64
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
-          "$app/Contents/Resources/app/bin/code" --version | grep -Fx "$BUILD_SOURCEVERSION"
+          # Intel 실행기에서도 패키지의 CLI와 리소스가 로드되는지 검사합니다.
+          # ARM64 Electron 실행 파일은 교차 빌드 호스트에서 직접 실행할 수 없습니다.
+          ELECTRON_RUN_AS_NODE=1 node "$app/Contents/Resources/app/out/cli.js" --version | grep -Fx "$BUILD_SOURCEVERSION"
           mkdir -p release-assets
           ditto -c -k --sequesterRsrc --keepParent "$app" release-assets/code-oss-macos-arm64.zip
       - name: Fedora RPM 생성
