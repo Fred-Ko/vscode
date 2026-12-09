@@ -89,6 +89,8 @@ jobs:
             test "$(uname -m)" = x86_64
           fi
           pnpm install --frozen-lockfile
+      - name: Codex 패키징 회귀 검증
+        run: node --test build/lib/test/codexPackaging.test.ts build/lib/test/npmPackage.test.ts
       - name: 앱 빌드
         env:
           BUILD_TARGET: ${{ matrix.target }}
@@ -102,6 +104,9 @@ jobs:
         run: |
           app='../VSCode-darwin-arm64/Code - OSS.app'
           lipo -archs "$app/Contents/MacOS/Code - OSS" | grep -x arm64
+          codex="$app/Contents/Resources/app/node_modules.asar.unpacked/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
+          test -x "$codex"
+          lipo -archs "$codex" | grep -x arm64
           APP_PATH="$app" node build/darwin/verify-macho.ts arm64
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
