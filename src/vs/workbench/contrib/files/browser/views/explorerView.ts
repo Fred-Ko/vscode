@@ -31,7 +31,7 @@ import { ExplorerDelegate, ExplorerDataSource, FilesRenderer, ICompressedNavigat
 import { IThemeService, IFileIconTheme } from '../../../../../platform/theme/common/themeService.js';
 import { IWorkbenchThemeService } from '../../../../services/themes/common/workbenchThemeService.js';
 import { ITreeContextMenuEvent, TreeVisibility } from '../../../../../base/browser/ui/tree/tree.js';
-import { MenuId, Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, Action2, registerAction2, IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { ExplorerItem, NewExplorerItem } from '../../common/explorerModel.js';
 import { ResourceLabels } from '../../../../browser/labels.js';
@@ -49,6 +49,7 @@ import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/
 import { EditorResourceAccessor, SideBySideEditor } from '../../../../common/editor.js';
 import { IExplorerService, IExplorerView } from '../files.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
+import { getExplorerContextActions } from './explorerGitIgnoreActions.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IEditorResolverService } from '../../../../services/editor/common/editorResolverService.js';
 import { EditorOpenSource } from '../../../../../platform/editor/common/editor.js';
@@ -240,6 +241,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		@IFileService private readonly fileService: IFileService,
 		@IUriIdentityService private readonly uriIdentityService: IUriIdentityService,
 		@ICommandService protected readonly commandService: ICommandService,
+		@IMenuService private readonly explorerMenuService: IMenuService,
 		@IOpenerService openerService: IOpenerService,
 		@IAccessibilityService private readonly accessibilityService: IAccessibilityService,
 		@IEnvironmentService private readonly environmentService: IEnvironmentService,
@@ -705,11 +707,14 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		}
 	}
 
+	private contextMenuRequest = 0;
+
 	private async onContextMenu(e: ITreeContextMenuEvent<ExplorerItem>): Promise<void> {
 		if (DOM.isEditableElement(e.browserEvent.target as HTMLElement)) {
 			return;
 		}
 
+		const request = ++this.contextMenuRequest;
 		const stat = e.element;
 		if (stat && !this.tree.getSelection().includes(stat)) {
 			// Do not forward the keyboard event: selecting the context-menu target must not open it.
@@ -748,19 +753,23 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			arg = roots.length === 1 ? roots[0].resource : {};
 		}
 
+		const context = stat && selection.includes(stat)
+			? selection.map(item => item.resource)
+			: stat ? [stat.resource] : [];
+		const menu = this.explorerMenuService.getMenuActions(MenuId.ExplorerContext, this.tree.contextKeyService, { arg, shouldForwardArgs: true });
+		const actions = await getExplorerContextActions(menu, this.commandService, URI.isUri(arg) ? arg : undefined, context);
+		if (request !== this.contextMenuRequest) {
+			return;
+		}
 		this.contextMenuService.showContextMenu({
-			menuId: MenuId.ExplorerContext,
-			menuActionOptions: { arg, shouldForwardArgs: true },
-			contextKeyService: this.tree.contextKeyService,
+			getActions: () => actions,
 			getAnchor: () => anchor,
 			onHide: (wasCancelled?: boolean) => {
 				if (wasCancelled) {
 					this.tree.domFocus();
 				}
 			},
-			getActionsContext: () => stat && selection && selection.indexOf(stat) >= 0
-				? selection.map((fs: ExplorerItem) => fs.resource)
-				: stat instanceof ExplorerItem ? [stat.resource] : []
+			getActionsContext: () => context
 		});
 	}
 

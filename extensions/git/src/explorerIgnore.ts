@@ -7,17 +7,25 @@ import * as path from 'path';
 import { commands, Disposable, EndOfLine, FileSystemError, FileType, l10n, Uri, window, workspace, WorkspaceEdit } from 'vscode';
 import type { Model } from './model';
 import type { Repository } from './repository';
-import { getIgnoreFileAddition, getIgnorePattern } from './ignoreFile';
+import { getIgnoreCandidates, getIgnoreFileAddition, getIgnorePattern, IgnoreScope } from './ignoreFile';
 
 export class ExplorerIgnoreCommands implements Disposable {
 	private readonly disposables: Disposable[] = [];
 	private pending: Promise<void> = Promise.resolve();
 
 	constructor(private readonly model: Pick<Model, 'getRepository'>) {
+		this.disposables.push(commands.registerCommand('git.getExplorerIgnoreCandidates', async (resource: Uri) => {
+			const repository = resource.scheme === 'file' ? this.model.getRepository(resource) : undefined;
+			if (!repository) {
+				return [];
+			}
+			const { pattern, isDirectory } = await this.getPattern(repository, resource);
+			return pattern ? getIgnoreCandidates(pattern).map(candidate => ({ ...candidate, isDirectory })) : [];
+		}));
 		for (const target of ['gitignore', 'exclude'] as const) {
 			const command = target === 'gitignore' ? 'git.addToGitIgnore' : 'git.addToGitExclude';
-			this.disposables.push(commands.registerCommand(command, (resource?: Uri, selection?: Uri[]) => {
-				this.pending = this.pending.then(() => this.add(target, resource, selection)).catch(error => {
+			this.disposables.push(commands.registerCommand(command, (resource?: Uri, selection?: Uri[], scope: IgnoreScope = 'exact') => {
+				this.pending = this.pending.then(() => this.add(target, resource, selection, scope)).catch(error => {
 					void window.showErrorMessage(l10n.t('Git 무시 규칙을 추가하지 못했습니다: {0}', error.message));
 				});
 				return this.pending;
@@ -25,7 +33,13 @@ export class ExplorerIgnoreCommands implements Disposable {
 		}
 	}
 
-	private async add(target: 'gitignore' | 'exclude', resource?: Uri, selection?: Uri[]): Promise<void> {
+	private async getPattern(repository: Repository, uri: Uri) {
+		const stat = await workspace.fs.stat(uri);
+		const isDirectory = (stat.type & FileType.Directory) !== 0 && (stat.type & FileType.SymbolicLink) === 0;
+		return { pattern: getIgnorePattern(repository.root, uri.fsPath, isDirectory), isDirectory };
+	}
+
+	private async add(target: 'gitignore' | 'exclude', resource: Uri | undefined, selection: Uri[] | undefined, scope: IgnoreScope): Promise<void> {
 		if (!(resource instanceof Uri)) {
 			return;
 		}
@@ -38,9 +52,8 @@ export class ExplorerIgnoreCommands implements Disposable {
 				throw new Error(l10n.t('선택한 항목의 Git 저장소를 찾을 수 없습니다: {0}', uri.fsPath));
 			}
 
-			const stat = await workspace.fs.stat(uri);
-			const isDirectory = (stat.type & FileType.Directory) !== 0 && (stat.type & FileType.SymbolicLink) === 0;
-			const pattern = getIgnorePattern(repository.root, uri.fsPath, isDirectory);
+			const { pattern: exact } = await this.getPattern(repository, uri);
+			const pattern = exact && getIgnoreCandidates(exact).find(candidate => candidate.scope === scope)?.pattern;
 			if (!pattern) {
 				throw new Error(l10n.t('이 경로는 Git 무시 규칙에 추가할 수 없습니다: {0}', uri.fsPath));
 			}

@@ -114,6 +114,30 @@ suite('Explorer Git ignore commands', () => {
 		assert.strictEqual((await git(directory, '-c', 'core.quotePath=false', 'check-ignore', name)).trim(), name);
 	});
 
+	test('applies the previewed file and folder patterns to their selected destinations', async () => {
+		await fs.mkdir(path.join(directory, 'packages', 'api', 'dist'), { recursive: true });
+		await fs.mkdir(path.join(directory, 'packages', 'web', 'dist'), { recursive: true });
+		const file = Uri.file(path.join(directory, 'packages', 'api', 'debug.log'));
+		const folder = Uri.file(path.join(directory, 'packages', 'api', 'dist'));
+		await fs.writeFile(file.fsPath, 'test');
+
+		const candidates = await commands.executeCommand<{ scope: string; pattern: string }[]>('git.getExplorerIgnoreCandidates', folder);
+		await commands.executeCommand('git.addToGitIgnore', folder, [folder], 'under');
+		await commands.executeCommand('git.addToGitExclude', file, [file], 'anywhere');
+
+		assert.deepStrictEqual({
+			preview: candidates.map(candidate => candidate.pattern),
+			shared: (await fs.readFile(path.join(directory, '.gitignore'), 'utf8')).trim(),
+			local: (await fs.readFile(path.join(directory, '.git', 'info', 'exclude'), 'utf8')).trim().split('\n').at(-1),
+			ignored: (await git(directory, 'check-ignore', 'packages/web/dist/artifact', 'debug.log')).trim().split('\n')
+		}, {
+			preview: ['/packages/api/dist/', '/packages/**/dist/', '**/dist/'],
+			shared: '/packages/**/dist/',
+			local: '**/debug.log',
+			ignored: ['packages/web/dist/artifact', 'debug.log']
+		});
+	});
+
 	test('uses the common Git directory for a linked worktree', async () => {
 		await git(directory, '-c', 'user.name=Ignore Tester', '-c', 'user.email=ignore@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', 'initial');
 		const worktree = path.join(directory, 'linked');

@@ -1231,14 +1231,24 @@
     "menus": {
       "explorer/context": [
         {
-          "command": "git.addToGitIgnore",
+          "submenu": "git.ignorePatterns",
           "group": "7_modification@1",
           "when": "config.git.enabled && !git.missing && gitOpenRepositoryCount != 0 && resourceScheme == file && !explorerResourceIsRoot"
         },
         {
-          "command": "git.addToGitExclude",
+          "submenu": "git.localIgnorePatterns",
           "group": "7_modification@2",
           "when": "config.git.enabled && !git.missing && gitOpenRepositoryCount != 0 && resourceScheme == file && !explorerResourceIsRoot"
+        }
+      ],
+      "git.ignorePatterns": [
+        {
+          "command": "git.addToGitIgnore"
+        }
+      ],
+      "git.localIgnorePatterns": [
+        {
+          "command": "git.addToGitExclude"
         }
       ],
       "commandPalette": [
@@ -3271,6 +3281,14 @@
       ]
     },
     "submenus": [
+      {
+        "id": "git.ignorePatterns",
+        "label": "%command.addToGitIgnore%"
+      },
+      {
+        "id": "git.localIgnorePatterns",
+        "label": "%command.addToGitExclude%"
+      },
       {
         "id": "git.commit",
         "label": "%submenu.commit%"

@@ -21,6 +21,21 @@ export function getIgnorePattern(root: string, filePath: string, isDirectory: bo
 	return `/${escapedPath}${isDirectory ? '/' : ''}`;
 }
 
+export type IgnoreScope = 'exact' | 'under' | 'anywhere';
+
+export function getIgnoreCandidates(pattern: string): { scope: IgnoreScope; pattern: string }[] {
+	const directory = pattern.endsWith('/');
+	const segments = pattern.slice(1, directory ? -1 : undefined).split('/');
+	const name = segments.at(-1)! + (directory ? '/' : '');
+	const candidates: { scope: IgnoreScope; pattern: string }[] = [{ scope: 'exact', pattern }];
+	if (segments.length > 1) {
+		const ancestor = segments.slice(0, Math.max(1, segments.length - 2)).join('/');
+		candidates.push({ scope: 'under', pattern: `/${ancestor}/**/${name}` });
+	}
+	candidates.push({ scope: 'anywhere', pattern: `**/${name}` });
+	return candidates;
+}
+
 /** Appends rules without changing existing text or duplicating effective trailing rules. */
 export function getIgnoreFileAddition(contents: string, patterns: string[], eol: string): string {
 	const lines = contents.replace(/^\uFEFF/, '').split(/\r?\n/);
