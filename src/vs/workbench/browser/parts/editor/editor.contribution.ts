@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import './editorGroupFontActions.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IEditorPaneRegistry, EditorPaneDescriptor } from '../../editor.js';

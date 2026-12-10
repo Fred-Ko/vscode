@@ -21,7 +21,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { ITextResourceConfigurationChangeEvent, ITextResourceConfigurationService } from '../../../../editor/common/services/textResourceConfiguration.js';
-import { IEditorOptions as ICodeEditorOptions } from '../../../../editor/common/config/editorOptions.js';
+import { IEditorOptions as ICodeEditorOptions, EditorOptions } from '../../../../editor/common/config/editorOptions.js';
 import { IEditorGroup, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -29,6 +29,8 @@ import { IEditorOptions, ITextEditorOptions, TextEditorSelectionRevealType, Text
 import { ICursorPositionChangedEvent } from '../../../../editor/common/cursorEvents.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IMarkdownString } from '../../../../base/common/htmlContent.js';
+
+const groupFontSizes = new WeakMap<IEditorGroup, number>();
 
 export interface IEditorConfiguration {
 	editor: object;
@@ -119,11 +121,23 @@ export abstract class AbstractTextEditor<T extends IEditorViewState> extends Abs
 		}
 	}
 
+	adjustGroupFontSize(delta: number | undefined): void {
+		if (delta === undefined) {
+			groupFontSizes.delete(this.group);
+		} else {
+			const configured = this.textResourceConfigurationService.getValue(this.getActiveResource(), 'editor.fontSize');
+			const size = groupFontSizes.get(this.group) ?? EditorOptions.fontSize.validate(configured);
+			groupFontSizes.set(this.group, EditorOptions.fontSize.validate(size + delta));
+		}
+		this.updateEditorConfiguration();
+	}
+
 	protected computeConfiguration(configuration: IEditorConfiguration): ICodeEditorOptions {
 
 		// Specific editor options always overwrite user configuration
 		const editorConfiguration: ICodeEditorOptions = isObject(configuration.editor) ? deepClone(configuration.editor) : Object.create(null);
 		Object.assign(editorConfiguration, this.getConfigurationOverrides(configuration));
+		editorConfiguration.fontSize = groupFontSizes.get(this.group) ?? EditorOptions.fontSize.validate(editorConfiguration.fontSize);
 
 		// ARIA label
 		editorConfiguration.ariaLabel = this.computeAriaLabel();
