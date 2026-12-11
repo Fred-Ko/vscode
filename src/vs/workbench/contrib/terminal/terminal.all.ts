@@ -37,3 +37,5 @@ import '../terminalContrib/suggest/browser/terminal.suggest.contribution.js';
 import '../terminalContrib/telemetry/browser/terminal.telemetry.contribution.js';
 import '../terminalContrib/wslRecommendation/browser/terminal.wslRecommendation.contribution.js';
 import '../terminalContrib/voice/browser/terminal.voice.contribution.js';
+
+import '../terminalContrib/sessionFork/browser/terminal.sessionFork.contribution.js';
