@@ -7,9 +7,13 @@ const sessionId = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const codexStatus = new RegExp(`^\\s*(?:GPT|o[1-9])[^·\\n]*?\\s+·\\s+${sessionId}(?=\\s+·|\\s*$)`, 'gi');
 const claudeStatus = new RegExp(`(?:^|\\s)sid:${sessionId}(?=\\s|$)`, 'gi');
 
-export function getSessionForkCommand(commandLine: string, statusLines: readonly string[]): string | undefined {
-	const executable = commandLine.trim().split(/\s/, 1)[0].split(/[\\/]/).at(-1);
-	const isCodex = executable === 'codex' || executable === 'cdx';
+export function getSessionForkCommand(commandLine: string | undefined, statusLines: readonly string[]): string | undefined {
+	const executable = commandLine?.trim().split(/\s/, 1)[0].split(/[\\/]/).at(-1);
+	// Restored terminals can have a foreground child without a replayed command line.
+	// Only infer Codex from its adjacent footer labels in this case.
+	const codexFooter = !commandLine && statusLines.some((line, index) =>
+		/^\s*GPT[^·]*·/.test(line) && /for agents.*for shortcuts/i.test(statusLines[index + 1] ?? ''));
+	const isCodex = executable === 'codex' || executable === 'cdx' || codexFooter;
 	if (!isCodex && executable !== 'claude') {
 		return undefined;
 	}

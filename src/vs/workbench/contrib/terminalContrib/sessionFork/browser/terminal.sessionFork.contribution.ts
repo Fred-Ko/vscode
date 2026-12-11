@@ -33,16 +33,19 @@ registerActiveInstanceAction({
 		const marker = detection?.currentCommand?.commandExecutedMarker;
 		const commandStart = marker?.line;
 		const commandLine = detection?.executingCommand;
-		let command: string | undefined;
-		if (commandLine && commandStart !== undefined && commandStart >= 0 && buffer && buffer.viewportY === buffer.baseY && source.xterm) {
+		const readCommand = () => {
+			if (!buffer || buffer.viewportY !== buffer.baseY || !source.xterm || (!commandLine && !source.hasChildProcesses)) {
+				return undefined;
+			}
 			const end = buffer.viewportY + source.xterm.raw.rows;
-			const start = Math.max(buffer.viewportY, end - 10, buffer.type === 'alternate' ? 0 : commandStart);
+			const start = Math.max(buffer.viewportY, end - 10, buffer.type === 'alternate' ? 0 : (commandStart ?? 0));
 			const lines: string[] = [];
 			for (let row = start; row < end; row++) {
 				lines.push(buffer.getLine(row)?.translateToString(true) ?? '');
 			}
-			command = getSessionForkCommand(commandLine, lines);
-		}
+			return getSessionForkCommand(commandLine, lines);
+		};
+		const command = readCommand();
 		if (!command) {
 			notifications.info(localize('agentSessionNotFound', "현재 터미널에서 Codex 또는 Claude Code 세션 ID를 찾지 못했습니다."));
 			return;
@@ -54,7 +57,7 @@ registerActiveInstanceAction({
 		}
 
 		const cwd = await source.getCwdResource();
-		if (!cwd || services.service.activeInstance !== source || detection?.executingCommand !== commandLine || detection?.currentCommand?.commandExecutedMarker !== marker) {
+		if (!cwd || services.service.activeInstance !== source || detection?.executingCommand !== commandLine || detection?.currentCommand?.commandExecutedMarker !== marker || source.xterm?.raw.buffer.active !== buffer || readCommand() !== command) {
 			notifications.info(localize('agentSessionChanged', "터미널의 작업 폴더 또는 현재 세션을 확인하지 못했습니다."));
 			return;
 		}
