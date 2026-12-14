@@ -34,14 +34,27 @@ registerActiveInstanceAction({
 		const commandStart = marker?.line;
 		const commandLine = detection?.executingCommand;
 		const readCommand = () => {
-			if (!buffer || buffer.viewportY !== buffer.baseY || !source.xterm || (!commandLine && !source.hasChildProcesses)) {
+			if (!buffer || buffer.viewportY !== buffer.baseY || !source.xterm) {
 				return undefined;
 			}
 			const end = buffer.viewportY + source.xterm.raw.rows;
 			const start = Math.max(buffer.viewportY, end - 10, buffer.type === 'alternate' ? 0 : (commandStart ?? 0));
 			const lines: string[] = [];
 			for (let row = start; row < end; row++) {
-				lines.push(buffer.getLine(row)?.translateToString(true) ?? '');
+				const line = buffer.getLine(row);
+				const text = line?.translateToString(!buffer.getLine(row + 1)?.isWrapped) ?? '';
+				if (line?.isWrapped && lines.length) {
+					lines[lines.length - 1] += text;
+				} else {
+					lines.push(text);
+				}
+			}
+			// Avoid reusing a footer left above a shell prompt after the CLI exits.
+			if (!commandLine && !source.hasChildProcesses) {
+				const lastLine = lines.findLast(line => line.trim().length > 0);
+				if (!lastLine || !/shift\+tab to cycle|for agents.*for shortcuts/i.test(lastLine)) {
+					return undefined;
+				}
 			}
 			return getSessionForkCommand(commandLine, lines);
 		};
