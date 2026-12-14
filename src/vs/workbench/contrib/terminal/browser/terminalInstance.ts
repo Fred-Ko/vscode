@@ -1196,6 +1196,15 @@ export class TerminalInstance extends Disposable implements ITerminalInstance {
 				return false;
 			}
 
+			// A macOS IME can mask Ctrl+C as Process or expose the Korean letter to the Kitty encoder.
+			if (isMacintosh && event.type === 'keydown' && event.code === 'KeyC' &&
+				event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+				(event.keyCode === 229 || event.key === 'Process' || event.key === 'ㅊ' || event.key === 'ᄎ')) {
+				event.preventDefault();
+				xterm.raw.input('\x03', true);
+				return false;
+			}
+
 			// Skip processing by xterm.js of keyboard events that match menu bar mnemonics
 			if (this._terminalConfigurationService.config.allowMnemonics && !isMacintosh && event.altKey) {
 				return false;
