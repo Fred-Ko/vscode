@@ -1,20 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 204" width="900" height="204">
-  <title>같은 대화에서 출발해 왼쪽은 구현을 계속하고 오른쪽은 다른 방법을 검토하는 예시</title>
-  <rect width="900" height="204" rx="14" fill="#0c1524"/>
-  <g font-family="system-ui, sans-serif" font-size="19" fill="#ecf4ff">
-    <text x="32" y="65" fill="#adbed5">지금까지의 대화</text>
-    <text x="32" y="100">검색이 느린 원인 분석</text>
-    <path d="M32 132H362Q389 132 407 114L459 62Q473 48 496 48H526" fill="none" stroke="#76dbc1" stroke-width="3"/>
-    <path d="M362 132Q391 132 409 144T458 156H526" fill="none" stroke="#60bcff" stroke-width="3"/>
-    <g fill="#76dbc1">
-      <circle cx="41" cy="132" r="6"/><circle cx="117" cy="132" r="6"/><circle cx="193" cy="132" r="6"/>
-      <circle cx="362" cy="132" r="9"/><circle cx="526" cy="48" r="7"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="264" viewBox="0 0 920 264" role="img" aria-labelledby="title desc">
+  <title id="title">한 대화에서 두 가지 해결책을 시도하는 터미널 분할 예시</title>
+  <desc id="desc">검색 지연을 분석한 대화를 양쪽에서 이어받습니다. 왼쪽 원본에서는 인덱스를 추가하고 오른쪽 새 세션에서는 캐시를 검토합니다.</desc>
+  <defs>
+    <g id="history" font-size="21">
+      <path d="M0 0l6 6-6 6" transform="translate(1 -13)" fill="none" stroke="#b9c6da" stroke-width="3"/>
+      <text x="22" fill="#e7edf6">검색이 왜 느려?</text>
+      <circle cx="4" cy="32" r="4" fill="#7ad8bc"/>
+      <text x="22" y="39" fill="#b2bfd1">매번 상품 전체를 읽고 있어요.</text>
     </g>
-    <circle cx="526" cy="156" r="7" fill="#60bcff"/>
-    <text x="362" y="97" text-anchor="middle" fill="#adbed5">포크</text>
-    <text x="558" y="42" fill="#76dbc1">왼쪽 · 원본 세션</text>
-    <text x="558" y="73">쿼리에 인덱스 적용하기</text>
-    <text x="558" y="148" fill="#60bcff">오른쪽 · 새 세션</text>
-    <text x="558" y="179">캐시를 쓰는 방법 검토하기</text>
+    <g id="terminal" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round">
+      <rect width="25" height="20" rx="3"/>
+      <path d="M5 5l5 5-5 5m8 0h7"/>
+    </g>
+  </defs>
+  <rect width="920" height="264" rx="13" fill="#0c111a"/>
+  <rect x="9" y="9" width="446" height="246" rx="8" fill="#141b26" stroke="#354052"/>
+  <rect x="465" y="9" width="446" height="246" rx="8" fill="#121e2e" stroke="#58b5ff" stroke-width="2"/>
+  <path d="M10 63h444m12 0h444" stroke="#324052"/>
+  <g font-family="system-ui, sans-serif" font-size="22" fill="#edf3fc">
+    <use href="#terminal" x="32" y="26" color="#b9c6da"/>
+    <use href="#terminal" x="488" y="26" color="#69c1ff"/>
+    <text x="70" y="44" font-weight="600">원본 세션</text>
+    <text x="526" y="44" font-weight="600" fill="#87ceff">새 세션</text>
+    <use href="#history" x="35" y="101"/>
+    <use href="#history" x="491" y="101"/>
+    <rect x="26" y="175" width="412" height="60" rx="6" fill="#242e3d"/>
+    <rect x="482" y="175" width="412" height="60" rx="6" fill="#193859"/>
+    <path d="M44 198l7 7-7 7m456-14 7 7-7 7" stroke="#90ceff" stroke-width="3" fill="none"/>
+    <text x="66" y="213">인덱스를 추가해 줘</text>
+    <text x="522" y="213">캐시를 쓰면 어떨까?<tspan dx="3" fill="#70c5ff">┃</tspan></text>
   </g>
 </svg>
