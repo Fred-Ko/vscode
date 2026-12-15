@@ -97,6 +97,9 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             source build/azure-pipelines/linux/setup-env.sh
+          else
+            # gulp가 실행하는 번들 생성용 Node.js 자식 프로세스에도 힙 한도를 전달합니다.
+            export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=6144"
           fi
           pnpm run gulp "vscode-$BUILD_TARGET-min"
       - name: macOS 서명 및 ZIP 생성
