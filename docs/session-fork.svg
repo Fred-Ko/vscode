@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 204" width="900" height="204">
+  <title>같은 대화에서 출발해 왼쪽은 구현을 계속하고 오른쪽은 다른 방법을 검토하는 예시</title>
+  <rect width="900" height="204" rx="14" fill="#0c1524"/>
+  <g font-family="system-ui, sans-serif" font-size="19" fill="#ecf4ff">
+    <text x="32" y="65" fill="#adbed5">지금까지의 대화</text>
+    <text x="32" y="100">검색이 느린 원인 분석</text>
+    <path d="M32 132H362Q389 132 407 114L459 62Q473 48 496 48H526" fill="none" stroke="#76dbc1" stroke-width="3"/>
+    <path d="M362 132Q391 132 409 144T458 156H526" fill="none" stroke="#60bcff" stroke-width="3"/>
+    <g fill="#76dbc1">
+      <circle cx="41" cy="132" r="6"/><circle cx="117" cy="132" r="6"/><circle cx="193" cy="132" r="6"/>
+      <circle cx="362" cy="132" r="9"/><circle cx="526" cy="48" r="7"/>
+    </g>
+    <circle cx="526" cy="156" r="7" fill="#60bcff"/>
+    <text x="362" y="97" text-anchor="middle" fill="#adbed5">포크</text>
+    <text x="558" y="42" fill="#76dbc1">왼쪽 · 원본 세션</text>
+    <text x="558" y="73">쿼리에 인덱스 적용하기</text>
+    <text x="558" y="148" fill="#60bcff">오른쪽 · 새 세션</text>
+    <text x="558" y="179">캐시를 쓰는 방법 검토하기</text>
+  </g>
+</svg>
