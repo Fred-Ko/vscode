@@ -189,6 +189,27 @@ shutil.move(str(source),str(dest))
         self.assertNotEqual(self.run_installer().returncode, 0)
         self.assertFalse(self.log.exists())
 
+    def test_extension_homes_migrate_once_on_both_platforms(self):
+        for system, arch in [('Linux', 'x86_64'), ('Darwin', 'arm64')]:
+            with self.subTest(system=system):
+                home = self.root / system
+                self.env.update(HOME=str(home), TEST_SYSTEM=system, TEST_ARCH=arch)
+                files = ['.vscode-oss/extensions/sample/package.json', '.vscode-oss/argv.json',
+                         '.vscode-oss-shared/sharedStorage/state']
+                for name in files:
+                    source = home / name
+                    source.parent.mkdir(parents=True, exist_ok=True)
+                    source.write_text('original')
+                for expected in ['original', 'updated']:
+                    result = self.run_installer('--version', TAG)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    for name in files:
+                        target = home / name.replace('.vscode-oss', '.vskode')
+                        self.assertEqual(target.read_text(), expected)
+                        self.assertEqual((home / name).read_text(), 'original')
+                        target.write_text('updated')
+                self.assertFalse(list(home.glob('.vskode-migration.*')))
+
     def test_macos_migrates_legacy_install_and_profile(self):
         legacy = self.install_dir / 'Code - OSS.app'
         self.old_app().rename(legacy)

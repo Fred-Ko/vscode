@@ -58,15 +58,29 @@ JAVASCRIPT
 	done
 }
 
+copy_legacy_directory() {
+	source_dir=$1
+	new_dir=$2
+	if [ ! -d "$source_dir" ] || [ -e "$new_dir" ] || [ -L "$new_dir" ]; then
+		return 0
+	fi
+
+	# 복사를 마친 디렉터리만 공개해 중단 후 재시도할 수 있게 합니다.
+	staging_profile=$(mktemp -d "${new_dir%/*}/.vskode-migration.XXXXXX")
+	cp -Rp "$source_dir" "$staging_profile/data"
+	mv "$staging_profile/data" "$new_dir"
+	rmdir "$staging_profile"
+	staging_profile=
+}
+
 migrate_profile() {
 	config_root=$1
-	legacy_user="$config_root/Code - OSS/User"
-	profile="$config_root/VSKode"
-	if [ -d "$legacy_user" ] && [ ! -e "$profile" ] && [ ! -L "$profile" ]; then
-		staging_profile=$(mktemp -d "$config_root/.vskode-profile.XXXXXX")
-		cp -Rp "$legacy_user" "$staging_profile/User"
-		mv "$staging_profile" "$profile"
+	if [ -d "$config_root/Code - OSS/User" ] && [ ! -L "$config_root/VSKode" ]; then
+		mkdir -p "$config_root/VSKode"
+		copy_legacy_directory "$config_root/Code - OSS/User" "$config_root/VSKode/User"
 	fi
+	copy_legacy_directory "$HOME/.vscode-oss" "$HOME/.vskode"
+	copy_legacy_directory "$HOME/.vscode-oss-shared" "$HOME/.vskode-shared"
 }
 
 main() {
