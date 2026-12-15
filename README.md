@@ -14,13 +14,13 @@ curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh
 
 ## 터미널
 
-### 분할 하나만 확대하기
+### 선택한 터미널만 크게 보기
 
-<kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>Enter</kbd>　선택한 터미널 확대 / 원래 분할 비율로 복원
+터미널을 선택하고 <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>Enter</kbd>를 누르면 그 터미널이 **현재 그룹의 공간**을 채웁니다. 같은 키를 다시 누르면 원래 배치로 돌아옵니다.
 
 ![Codex와 서버를 나란히 띄운 상태에서 서버 로그만 확대하고 복원하는 예시](docs/terminal-zoom.svg)
 
-다른 터미널의 출력은 계속 쌓입니다. 탭을 옮기거나 패널 높이를 바꿔도 확대 상태가 유지됩니다.
+그림에서 왼쪽 Codex는 잠시 숨겨져도 계속 실행되고 출력도 쌓입니다. 탭을 옮기거나 패널 높이를 바꿔도 확대 상태가 유지됩니다.
 
 ### 터미널별 조절과 입력
 
