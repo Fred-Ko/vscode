@@ -105,8 +105,8 @@ jobs:
       - name: macOS 서명 및 ZIP 생성
         if: runner.os == 'macOS'
         run: |
-          app='../VSCode-darwin-arm64/Code - OSS.app'
-          lipo -archs "$app/Contents/MacOS/Code - OSS" | grep -x arm64
+          app='../VSCode-darwin-arm64/VSKode.app'
+          lipo -archs "$app/Contents/MacOS/VSKode" | grep -x arm64
           codex="$app/Contents/Resources/app/node_modules.asar.unpacked/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex"
           test -x "$codex"
           lipo -archs "$codex" | grep -x arm64
@@ -190,7 +190,7 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$tag" --target "$SOURCE_SHA" --draft --title "Code - OSS · $tag"
+            gh release create "$tag" --target "$SOURCE_SHA" --draft --title "VSKode · $tag"
           fi
           cat > ../release-notes.md <<'NOTES'
           ## 다운로드
@@ -205,7 +205,7 @@ jobs:
           curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh | sh
           ```
 
-          macOS는 `~/Applications/Code - OSS.app`에 설치하며 `~/.local/bin/code-oss` 명령을 만듭니다.
+          macOS는 `~/Applications/VSKode.app`에 설치하며 `~/.local/bin/code-oss` 명령을 만듭니다.
           Fedora는 `sudo dnf install`로 RPM을 설치합니다.
           사용자 설정과 확장 폴더는 삭제하지 않습니다.
           macOS 앱은 로컬 서명만 적용했으며 Apple 공증은 적용하지 않았습니다.

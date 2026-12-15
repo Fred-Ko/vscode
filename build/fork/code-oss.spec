@@ -1,7 +1,7 @@
 Name: code-oss
 Version: %{app_version}
 Release: %{app_release}
-Summary: 사용자 기능을 추가한 Code - OSS 편집기
+Summary: 사용자 기능을 추가한 VSKode 편집기
 License: MIT
 URL: https://github.com/Fred-Ko/vscode
 Vendor: Fred-Ko
@@ -34,14 +34,14 @@ install -Dm644 %{source_root}/resources/linux/code.png %{buildroot}/usr/share/pi
 mkdir -p %{buildroot}/usr/share/applications
 cat > %{buildroot}/usr/share/applications/code-oss.desktop <<'DESKTOP'
 [Desktop Entry]
-Name=Code - OSS
+Name=VSKode
 Comment=사용자 기능을 추가한 코드 편집기
 Exec=/usr/share/code-oss/code-oss %%F
 Icon=code-oss
 Type=Application
 Terminal=false
 Categories=Development;IDE;TextEditor;
-StartupWMClass=Code - OSS
+StartupWMClass=VSKode
 MimeType=text/plain;inode/directory;application/x-code-oss-workspace;
 DESKTOP
 

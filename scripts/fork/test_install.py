@@ -26,14 +26,14 @@ class InstallTest(unittest.TestCase):
         self.bin.mkdir()
         self.payload = self.root / 'payload'
         self.payload.mkdir()
-        app = self.payload / 'Code - OSS.app'
+        app = self.payload / 'VSKode.app'
         (app / 'Contents/Resources/app/bin').mkdir(parents=True)
         (app / 'Contents/Info.plist').write_text('검증용 앱')
         (app / 'Contents/Resources/app/bin/code').write_text('검증용 명령')
         self.install_dir = self.root / 'Applications'
         self.command_dir = self.root / 'commands'
         self.log = self.root / 'commands.log'
-        self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
+        self.env = dict(os.environ, HOME=str(self.root), XDG_CONFIG_HOME=str(self.root / '.config'), PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
                         FIXTURE_ROOT=str(self.root), CODE_OSS_INSTALL_DIR=str(self.install_dir),
                         CODE_OSS_BIN_DIR=str(self.command_dir), TEST_SYSTEM='Linux', TEST_ARCH='x86_64')
         for name in ['code-oss-macos-arm64.zip', 'code-oss-linux-x86_64.rpm']:
@@ -55,9 +55,9 @@ print(os.environ['TEST_SYSTEM' if sys.argv[1]=='-s' else 'TEST_ARCH'])
 r=pathlib.Path(os.environ['FIXTURE_ROOT'])
 if os.environ.get('APP_RUNNING') and (os.environ.get('STAY_RUNNING') or not (r/'quit-requested').exists()):
     for pid in ['123', '456']:
-        print(pid+' '+os.environ['CODE_OSS_INSTALL_DIR']+'/Code - OSS.app/Contents/MacOS/Code - OSS --test')
+        print(pid+' '+os.environ['CODE_OSS_INSTALL_DIR']+'/VSKode.app/Contents/MacOS/VSKode --test')
 if os.environ.get('OTHER_APP_RUNNING'):
-    print('789 /other/Code - OSS.app/Contents/MacOS/Code - OSS')
+    print('789 /other/VSKode.app/Contents/MacOS/VSKode')
 ''')
         self.mock('osascript', '''import os,pathlib,sys
 r=pathlib.Path(os.environ['FIXTURE_ROOT'])
@@ -71,12 +71,12 @@ r=pathlib.Path(os.environ['FIXTURE_ROOT'])
 with (r/'commands.log').open('a') as f:f.write('dnf '+' '.join(sys.argv[1:])+'\\n')
 ''')
         self.mock('ditto', '''import os,pathlib,shutil,sys
-r=pathlib.Path(os.environ['FIXTURE_ROOT']);shutil.copytree(r/'payload/Code - OSS.app',pathlib.Path(sys.argv[-1])/'Code - OSS.app')
+r=pathlib.Path(os.environ['FIXTURE_ROOT']);shutil.copytree(r/'payload/VSKode.app',pathlib.Path(sys.argv[-1])/'VSKode.app')
 ''')
         self.mock('codesign', "import os,sys\nsys.exit(1 if os.environ.get('INVALID_SIGNATURE') else 0)\n")
         self.mock('mv', '''import os,sys,shutil,pathlib
 source,dest=map(pathlib.Path,sys.argv[1:])
-if os.environ.get('FAIL_REPLACEMENT') and source.name=='Code - OSS.app' and source.parent.name.startswith('.code-oss-install.'):sys.exit(1)
+if os.environ.get('FAIL_REPLACEMENT') and source.name=='VSKode.app' and source.parent.name.startswith('.code-oss-install.'):sys.exit(1)
 shutil.move(str(source),str(dest))
 ''')
 
@@ -150,7 +150,7 @@ shutil.move(str(source),str(dest))
 
     def old_app(self):
         self.env.update(TEST_SYSTEM='Darwin', TEST_ARCH='arm64')
-        target = self.install_dir / 'Code - OSS.app'
+        target = self.install_dir / 'VSKode.app'
         target.mkdir(parents=True)
         (target / 'previous-version').write_text('보존할 기존 앱')
         return target
@@ -179,6 +179,28 @@ shutil.move(str(source),str(dest))
         self.env['TEST_ARCH'] = 'aarch64'
         self.assertNotEqual(self.run_installer().returncode, 0)
         self.assertFalse(self.log.exists())
+
+    def test_macos_migrates_legacy_install_and_profile(self):
+        legacy = self.install_dir / 'Code - OSS.app'
+        self.old_app().rename(legacy)
+        root = self.root / 'Library/Application Support'
+        old = root / 'Code - OSS/User'
+        old.mkdir(parents=True)
+        (old / 'keybindings.json').write_text('[]')
+        self.command_dir.mkdir(exist_ok=True)
+        cli = self.command_dir / 'code'
+        cli.symlink_to(legacy / 'Contents/Resources/app/bin/code')
+        result = self.run_installer('--version', TAG)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target = self.install_dir / 'VSKode.app'
+        self.assertTrue((target / 'Contents/Info.plist').is_file())
+        self.assertFalse(legacy.exists())
+        self.assertEqual(cli.resolve(), (target / 'Contents/Resources/app/bin/code').resolve())
+        keys = root / 'VSKode/User/keybindings.json'
+        self.assertEqual(keys.read_text(), '[]')
+        keys.write_text('updated')
+        self.assertEqual(self.run_installer('--version', TAG).returncode, 0)
+        self.assertEqual(keys.read_text(), 'updated')
 
     def test_macos_replaces_app_and_creates_cli_link(self):
         target = self.old_app()
@@ -223,7 +245,7 @@ shutil.move(str(source),str(dest))
     def test_declining_quit_preserves_the_app(self):
         for answer in ['', 'n']:
             with self.subTest(answer=answer):
-                target = self.old_app() if not self.install_dir.exists() else self.install_dir / 'Code - OSS.app'
+                target = self.old_app() if not self.install_dir.exists() else self.install_dir / 'VSKode.app'
                 self.env['APP_RUNNING'] = '1'
                 result = self.run_piped_installer(answer)
                 self.assertEqual(result.returncode, 0, result.stderr)

@@ -8,7 +8,7 @@ fetch() { curl --fail --silent --show-error --location --retry 3 --connect-timeo
 
 running_app_pids() {
 	processes=$(ps -ax -o pid= -o command=) || fail '실행 중인 앱을 확인하지 못했습니다.'
-	printf '%s\n' "$processes" | awk -v app="$target/Contents/MacOS/Code - OSS" '
+	printf '%s\n' "$processes" | awk -v app="$target/Contents/MacOS/$executable" '
 		{ pid = $1; command = $0; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", command) }
 		command == app || index(command, app " ") == 1 { print pid }
 	'
@@ -18,10 +18,10 @@ confirm_app_exit() {
 	app_pids=$(running_app_pids)
 	[ -n "$app_pids" ] || return 0
 	if ! ( : <>/dev/tty ) 2>/dev/null; then
-		fail '종료 여부를 확인할 터미널이 없습니다. 설치 대상의 Code - OSS를 종료한 뒤 다시 실행하세요.'
+		fail '종료 여부를 확인할 터미널이 없습니다. 설치 대상의 VSKode를 종료한 뒤 다시 실행하세요.'
 	fi
 	exec 3<>/dev/tty
-	printf 'Code - OSS가 실행 중입니다. 종료하고 업데이트할까요? [y/N] ' >&3
+	printf 'VSKode가 실행 중입니다. 종료하고 업데이트할까요? [y/N] ' >&3
 	answer=
 	IFS= read -r answer <&3 || answer=
 	exec 3>&-
@@ -58,6 +58,17 @@ JAVASCRIPT
 	done
 }
 
+migrate_profile() {
+	config_root=$1
+	legacy_user="$config_root/Code - OSS/User"
+	profile="$config_root/VSKode"
+	if [ -d "$legacy_user" ] && [ ! -e "$profile" ] && [ ! -L "$profile" ]; then
+		staging_profile=$(mktemp -d "$config_root/.vskode-profile.XXXXXX")
+		cp -Rp "$legacy_user" "$staging_profile/User"
+		mv "$staging_profile" "$profile"
+	fi
+}
+
 main() {
 	version=latest
 	while [ "$#" -gt 0 ]; do
@@ -92,9 +103,20 @@ main() {
 	temporary=$(mktemp -d "${TMPDIR:-/tmp}/code-oss-install.XXXXXX")
 	stage=
 	target=
-	trap 'if [ -n "$stage" ]; then if [ -d "$stage/previous.app" ] && [ ! -e "$target" ]; then mv "$stage/previous.app" "$target"; fi; rm -rf "$stage"; fi; rm -rf "$temporary"' EXIT
+	staging_profile=
+	cleanup() {
+		if [ -n "$staging_profile" ]; then rm -rf "$staging_profile"; fi
+		if [ -n "$stage" ]; then
+			if [ -d "$stage/previous.app" ] && [ ! -e "$destination" ] && [ ! -e "$target" ]; then
+				mv "$stage/previous.app" "$target" || return 1
+			fi
+			rm -rf "$stage"
+		fi
+		rm -rf "$temporary"
+	}
+	trap cleanup EXIT
 	trap 'exit 1' HUP INT TERM
-	printf 'Code - OSS %s 다운로드 중…\n' "$version"
+	printf 'VSKode %s 다운로드 중…\n' "$version"
 	fetch "$base_url/$asset" --output "$temporary/$asset"
 	fetch "$base_url/SHA256SUMS" --output "$temporary/SHA256SUMS"
 	expected=$(awk -v name="$asset" '$2 == name { print $1 }' "$temporary/SHA256SUMS")
@@ -107,25 +129,40 @@ main() {
 	if [ "$platform" = fedora ]; then
 		if [ "$(id -u)" -eq 0 ]; then dnf --assumeyes install "$temporary/$asset"
 		else command -v sudo >/dev/null 2>&1 || fail 'RPM 설치에 sudo가 필요합니다.'; sudo dnf --assumeyes install "$temporary/$asset"; fi
+		migrate_profile "${XDG_CONFIG_HOME:-$HOME/.config}"
 	else
 		install_dir=${CODE_OSS_INSTALL_DIR:-"$HOME/Applications"}
 		bin_dir=${CODE_OSS_BIN_DIR:-"$HOME/.local/bin"}
-		target="$install_dir/Code - OSS.app"
+		destination="$install_dir/VSKode.app"
+		target="$destination"
+		executable=VSKode
+		[ ! -L "$destination" ] || fail 'VSKode.app 설치 대상이 심볼릭 링크입니다.'
+		if [ ! -e "$target" ] && [ -d "$install_dir/Code - OSS.app" ]; then
+			target="$install_dir/Code - OSS.app"
+			executable='Code - OSS'
+		fi
 		[ ! -L "$target" ] || fail '설치 대상이 심볼릭 링크입니다. 실제 설치 경로를 지정하세요.'
 		mkdir -p "$install_dir" "$bin_dir"
 		if [ -e "$bin_dir/code-oss" ] && [ ! -L "$bin_dir/code-oss" ]; then fail 'code-oss 명령 위치에 기존 파일이 있어 덮어쓰지 않았습니다.'; fi
 		stage=$(mktemp -d "$install_dir/.code-oss-install.XXXXXX")
 		ditto -x -k "$temporary/$asset" "$stage"
-		[ -f "$stage/Code - OSS.app/Contents/Info.plist" ] || fail '압축 파일에 Code - OSS.app이 없습니다.'
-		codesign --verify --deep --strict "$stage/Code - OSS.app"
+		if [ ! -d "$stage/VSKode.app" ] && [ -d "$stage/Code - OSS.app" ]; then
+			mv "$stage/Code - OSS.app" "$stage/VSKode.app"
+		fi
+		[ -f "$stage/VSKode.app/Contents/Info.plist" ] || fail '압축 파일에 VSKode.app이 없습니다.'
+		codesign --verify --deep --strict "$stage/VSKode.app"
 		confirm_app_exit
+		migrate_profile "$HOME/Library/Application Support"
 		if [ -e "$target" ]; then mv "$target" "$stage/previous.app"; fi
-		mv "$stage/Code - OSS.app" "$target"
-		ln -sfn "$target/Contents/Resources/app/bin/code" "$bin_dir/code-oss"
-		printf '앱 설치 위치: %s\n' "$target"
+		mv "$stage/VSKode.app" "$destination"
+		if [ "$(readlink "$bin_dir/code" || true)" = "$install_dir/Code - OSS.app/Contents/Resources/app/bin/code" ]; then
+			ln -sfn "$destination/Contents/Resources/app/bin/code" "$bin_dir/code"
+		fi
+		ln -sfn "$destination/Contents/Resources/app/bin/code" "$bin_dir/code-oss"
+		printf '앱 설치 위치: %s\n' "$destination"
 		printf '터미널 명령: %s/code-oss\n' "$bin_dir"
 	fi
-	printf '설치 완료: Code - OSS %s\n' "$version"
+	printf '설치 완료: VSKode %s\n' "$version"
 }
 
 # 파이프로 받는 스크립트가 완전히 읽힌 뒤 설치를 시작합니다.
