@@ -117,7 +117,7 @@ jobs:
           # ARM64 Electron 실행 파일은 교차 빌드 호스트에서 직접 실행할 수 없습니다.
           ELECTRON_RUN_AS_NODE=1 node "$app/Contents/Resources/app/out/cli.js" --version | grep -Fx "$BUILD_SOURCEVERSION"
           mkdir -p release-assets
-          ditto -c -k --sequesterRsrc --keepParent "$app" release-assets/code-oss-macos-arm64.zip
+          ditto -c -k --sequesterRsrc --keepParent "$app" release-assets/vskode-macos-arm64.zip
       - name: Fedora RPM 생성
         if: runner.os == 'Linux'
         run: |
@@ -129,14 +129,14 @@ jobs:
             --define "source_root $PWD" \
             --define "app_version $version" \
             --define "app_release $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-          cp .build/fork-rpm/RPMS/x86_64/code-oss-*.rpm release-assets/code-oss-linux-x86_64.rpm
-          test "$(rpm -qp --queryformat '%{ARCH}' release-assets/code-oss-linux-x86_64.rpm)" = x86_64
+          cp .build/fork-rpm/RPMS/x86_64/code-oss-*.rpm release-assets/vskode-linux-x86_64.rpm
+          test "$(rpm -qp --queryformat '%{ARCH}' release-assets/vskode-linux-x86_64.rpm)" = x86_64
       - name: Fedora에서 RPM 설치 및 실행 확인
         if: runner.os == 'Linux'
         run: |
           docker run --rm -e BUILD_SOURCEVERSION -v "$PWD/release-assets:/packages:ro" fedora:latest \
             bash -euo pipefail -c '
-              dnf --assumeyes install /packages/code-oss-linux-x86_64.rpm >/tmp/code-oss-install.log 2>&1 || { cat /tmp/code-oss-install.log; exit 1; }
+              dnf --assumeyes install /packages/vskode-linux-x86_64.rpm >/tmp/code-oss-install.log 2>&1 || { cat /tmp/code-oss-install.log; exit 1; }
               code-oss --no-sandbox --user-data-dir=/tmp/code-oss-smoke --version | tee /tmp/code-oss-version.txt
               grep -Fx "$BUILD_SOURCEVERSION" /tmp/code-oss-version.txt
               codex=/usr/share/code-oss/resources/app/node_modules.asar.unpacked/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
@@ -179,9 +179,9 @@ jobs:
           set -euo pipefail
           cp scripts/fork/install.sh release-assets/install.sh
           cd release-assets
-          test -s code-oss-macos-arm64.zip
-          test -s code-oss-linux-x86_64.rpm
-          sha256sum code-oss-macos-arm64.zip code-oss-linux-x86_64.rpm install.sh > SHA256SUMS
+          test -s vskode-macos-arm64.zip
+          test -s vskode-linux-x86_64.rpm
+          sha256sum vskode-macos-arm64.zip vskode-linux-x86_64.rpm install.sh > SHA256SUMS
           sha256sum --check SHA256SUMS
           tag="build-$GITHUB_RUN_NUMBER-${SOURCE_SHA:0:12}"
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
@@ -195,8 +195,8 @@ jobs:
           cat > ../release-notes.md <<'NOTES'
           ## 다운로드
 
-          - Apple Silicon Mac: `code-oss-macos-arm64.zip`
-          - Fedora x86_64: `code-oss-linux-x86_64.rpm`
+          - Apple Silicon Mac: `vskode-macos-arm64.zip`
+          - Fedora x86_64: `vskode-linux-x86_64.rpm`
           - 파일 검증: `SHA256SUMS`
 
           ## 한 줄 설치 또는 업데이트
@@ -211,6 +211,6 @@ jobs:
           macOS 앱은 로컬 서명만 적용했으며 Apple 공증은 적용하지 않았습니다.
           처음 실행할 때 macOS의 보안 설정에서 실행 허용이 필요할 수 있습니다.
           NOTES
-          gh release upload "$tag" code-oss-macos-arm64.zip code-oss-linux-x86_64.rpm install.sh SHA256SUMS --clobber
+          gh release upload "$tag" vskode-macos-arm64.zip vskode-linux-x86_64.rpm install.sh SHA256SUMS --clobber
           gh release edit "$tag" --notes-file ../release-notes.md --draft=false --latest
           echo "릴리즈: https://github.com/$GH_REPO/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"

@@ -83,9 +83,9 @@ main() {
 	case "$version" in ''|*[!A-Za-z0-9._-]*) fail '올바른 릴리즈 태그를 지정하세요.' ;; esac
 	command -v curl >/dev/null 2>&1 || fail 'curl이 필요합니다.'
 	case "$(uname -s):$(uname -m)" in
-		Darwin:arm64) platform=macos; asset=code-oss-macos-arm64.zip ;;
+		Darwin:arm64) platform=macos; asset=vskode-macos-arm64.zip ;;
 		Linux:x86_64)
-			platform=fedora; asset=code-oss-linux-x86_64.rpm
+			platform=fedora; asset=vskode-linux-x86_64.rpm
 			command -v dnf >/dev/null 2>&1 || fail 'Linux에서는 Fedora의 dnf가 필요합니다.' ;;
 		*) fail 'macOS ARM64와 Fedora x86_64만 지원합니다.' ;;
 	esac
@@ -117,11 +117,19 @@ main() {
 	trap cleanup EXIT
 	trap 'exit 1' HUP INT TERM
 	printf 'VSKode %s 다운로드 중…\n' "$version"
-	fetch "$base_url/$asset" --output "$temporary/$asset"
 	fetch "$base_url/SHA256SUMS" --output "$temporary/SHA256SUMS"
-	expected=$(awk -v name="$asset" '$2 == name { print $1 }' "$temporary/SHA256SUMS")
+	checksum_for() {
+		awk -v name="$1" '$2 == name { print $1 }' "$temporary/SHA256SUMS"
+	}
+	expected=$(checksum_for "$asset")
+	if [ -z "$expected" ]; then
+		# 이름 변경 전 릴리즈도 --version으로 설치할 수 있습니다.
+		asset="code-oss-${asset#vskode-}"
+		expected=$(checksum_for "$asset")
+	fi
 	[ "${#expected}" -eq 64 ] || fail '릴리즈 체크섬이 없거나 중복되었습니다.'
 	case "$expected" in *[!a-fA-F0-9]*) fail '릴리즈 체크섬 형식이 올바르지 않습니다.' ;; esac
+	fetch "$base_url/$asset" --output "$temporary/$asset"
 	if [ "$hash_command" = shasum ]; then actual=$(shasum -a 256 "$temporary/$asset" | awk '{ print $1 }')
 	else actual=$(sha256sum "$temporary/$asset" | awk '{ print $1 }'); fi
 	[ "$actual" = "$expected" ] || fail '다운로드 파일의 SHA-256이 일치하지 않아 설치하지 않았습니다.'

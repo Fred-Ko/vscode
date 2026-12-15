@@ -36,7 +36,7 @@ class InstallTest(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.root), XDG_CONFIG_HOME=str(self.root / '.config'), PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
                         FIXTURE_ROOT=str(self.root), CODE_OSS_INSTALL_DIR=str(self.install_dir),
                         CODE_OSS_BIN_DIR=str(self.command_dir), TEST_SYSTEM='Linux', TEST_ARCH='x86_64')
-        for name in ['code-oss-macos-arm64.zip', 'code-oss-linux-x86_64.rpm']:
+        for name in ['vskode-macos-arm64.zip', 'vskode-linux-x86_64.rpm']:
             (self.payload / name).write_bytes('다운로드한 릴리즈 파일'.encode())
         self.checksums()
         self.mock('curl', '''import os, pathlib, sys
@@ -87,7 +87,7 @@ shutil.move(str(source),str(dest))
 
     def checksums(self, corrupt=False):
         entries = []
-        for name in ['code-oss-macos-arm64.zip', 'code-oss-linux-x86_64.rpm']:
+        for name in ['vskode-macos-arm64.zip', 'vskode-linux-x86_64.rpm']:
             digest = '0' * 64 if corrupt else hashlib.sha256((self.payload / name).read_bytes()).hexdigest()
             entries.append(f'{digest}  {name}\n')
         (self.payload / 'SHA256SUMS').write_text(''.join(entries))
@@ -160,9 +160,18 @@ shutil.move(str(source),str(dest))
         self.assertEqual(result.returncode, 0, result.stderr)
         log = self.log.read_text()
         self.assertIn(f'{REPOSITORY}/releases/latest\n', log)
-        self.assertIn(f'{REPOSITORY}/releases/download/{TAG}/code-oss-linux-x86_64.rpm', log)
+        self.assertIn(f'{REPOSITORY}/releases/download/{TAG}/vskode-linux-x86_64.rpm', log)
         self.assertIn(f'{REPOSITORY}/releases/download/{TAG}/SHA256SUMS', log)
         self.assertIn('dnf --assumeyes install ', log)
+
+    def test_legacy_release_asset(self):
+        rpm = self.payload / 'vskode-linux-x86_64.rpm'
+        rpm.rename(self.payload / 'code-oss-linux-x86_64.rpm')
+        sums = self.payload / 'SHA256SUMS'
+        sums.write_text(sums.read_text().replace('vskode-linux-', 'code-oss-linux-'))
+        result = self.run_installer('--version', TAG)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('/code-oss-linux-x86_64.rpm', self.log.read_text())
 
     def test_checksum_mismatch_never_installs(self):
         self.checksums(corrupt=True)
