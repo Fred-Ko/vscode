@@ -19851,6 +19851,40 @@ suite('AgentService (node dispatcher)', () => {
 			});
 		});
 
+		test('external title uses provider first-turn text without loading messages, even when it is blank', async () => {
+			const now = Date.now();
+			const copilotApiService = new TestCopilotApiService();
+			const svc = createExternalSessionService(undefined, undefined, copilotApiService);
+			const agent = disposables.add(new TimedExternalAgent('copilot'));
+			const named = agent.addSession('named-from-first-turn', now);
+			const blank = agent.addSession('blank-first-turn', now - 1);
+			const reads: string[] = [];
+			const chats = getChatSurface(agent);
+			chats.getFirstTurnText = async chat => {
+				reads.push(chat.toString());
+				return chat.toString() === buildDefaultChatUri(named) ? '  Review changes  ' : '  ';
+			};
+			chats.getMessages = async () => assert.fail('Title generation must not read the full transcript');
+			registerTestAgentProvider(svc, agent);
+			await svc.authenticate({
+				resource: GITHUB_COPILOT_PROTECTED_RESOURCE.resource,
+				scopes: GITHUB_COPILOT_PROTECTED_RESOURCE.scopes_supported,
+				token: 'gh-token',
+			});
+			await (svc as unknown as { _registerDiscoveredChats(provider: IAgent, chats: readonly IAgentDiscoveredChat[]): Promise<boolean> })._registerDiscoveredChats(agent, [
+				discoveredChat(named, true, now),
+				discoveredChat(blank, true, now - 1),
+			]);
+			svc.markStartupComplete();
+			await svc.whenDeferredWorkSettled();
+
+			assert.deepStrictEqual({
+				reads,
+				titles: copilotApiService.utilityCalls.length,
+				usedFirstTurn: copilotApiService.utilityCalls[0]?.request.messages.some(message => message.content.includes('Review changes')),
+			}, { reads: [buildDefaultChatUri(named), buildDefaultChatUri(blank)], titles: 1, usedFirstTurn: true });
+		});
+
 		test('external activity during reconciliation queues one trailing pass', async () => {
 			const svc = createExternalSessionService();
 			const agent = disposables.add(new MockAgent('copilot'));
@@ -36689,7 +36723,7 @@ suite('AgentService (node dispatcher)', () => {
 				stateMeta: toolCall?.kind === ResponsePartKind.ToolCall ? toolCall.toolCall._meta : undefined,
 				leakedToEnvelopes: JSON.stringify(envelopes).includes('Private note'),
 			}, {
-				responses: [['tc-1', true, { decisionSource: 'human_response', userFeedback: 'Private note', selectedOptionId: undefined, origin: { clientId: 'client-1', clientSeq: 2 } }]],
+				responses: [['tc-1', true, { decisionSource: 'human_response', userFeedback: 'Private note', selectedOptionId: undefined, confirmed: ToolCallConfirmationReason.UserAction, origin: { clientId: 'client-1', clientSeq: 2 } }]],
 				stateMeta: { toolKind: 'terminal', 'agentHost.permissionDecisionSource': 'human_response' },
 				leakedToEnvelopes: false,
 			});
@@ -39823,6 +39857,55 @@ suite('AgentService (node dispatcher)', () => {
 					});
 				});
 
+				for (const kind of ['newSession', 'session'] as const) {
+					test(`moving a chat to ${kind} shares its own worktree with an archived sibling that can be restored`, async () => {
+						const { service, source, target, peer, foldersOf, archive } = await setupFolders();
+						const review = URI.parse(buildChatUri(source, 'review'));
+						await createStartedChat(service, source, review, { title: 'Review', workingDirectories: [other] });
+						const store = getTestSessionStateStore(service);
+						const handle = generateUuid();
+						const repositoryRoot = URI.file('/main');
+						const transfers: string[] = [];
+						setTestAgentHostWorktreeIsolation(service, createTestAgentHostWorktreeIsolation({
+							readDetachedWorktreeForRemoval: async candidate => candidate === handle ? { worktree: other, repositoryRoot, branchName: 'agents/other' } : undefined,
+							setDetachedWorktreeOwner: async (_handle, owner) => { transfers.push(owner.toString()); },
+						}));
+						await writeSessionAdditionalWorktrees(store, source, [{ handle, workingDirectory: other.toString(), repositoryRoot: repositoryRoot.toString(), chat: peer.toString() }]);
+						await archive(review, source);
+
+						const destination = await service.moveChat(source, peer, kind === 'newSession' ? { kind } : { kind, session: target, after: undefined });
+						await whenArchivedChatWorkspaceUpdatesSettled(service, source);
+						const database = getTestAgentHostDatabase(service);
+						const moved = {
+							owner: getStateManager(service).getChatOwner(peer.toString()),
+							coOwners: (await database.readWorktreeCoOwners(other.toString())).map(row => row.session).sort(),
+							sourceHandles: (await readSessionAdditionalWorktrees(store, source)).map(entry => entry.handle),
+							targetHandles: (await readSessionAdditionalWorktrees(store, destination)).map(entry => entry.handle),
+							transfers,
+							detached: foldersOf(source),
+						};
+						await service.disposeSession(destination);
+						const keptForReview = await database.isWorktreeInUse(other.toString(), destination.toString());
+						service.dispatchAction(review.toString(), { type: ActionType.ChatIsArchivedChanged, isArchived: false }, 'client', 2);
+						await whenArchivedChatWorkspaceUpdatesSettled(service, source);
+
+						assert.deepStrictEqual({
+							...moved,
+							keptForReview,
+							restored: foldersOf(source),
+						}, {
+							owner: destination.toString(),
+							coOwners: [source.toString(), destination.toString()].sort(),
+							sourceHandles: kind === 'newSession' ? [handle] : [],
+							targetHandles: kind === 'newSession' ? [] : [handle],
+							transfers: kind === 'newSession' ? [] : [destination.toString()],
+							detached: [primary.toString()],
+							keptForReview: true,
+							restored: [primary.toString(), other.toString()],
+						});
+					});
+				}
+
 				test('a transferred worktree joins the target\'s list as it is when the move commits: one another chat created meanwhile stays listed (M3, Block 5)', async () => {
 					const { service, source, target, peer } = await setupFolders();
 					const store = getTestSessionStateStore(service);
@@ -39849,8 +39932,11 @@ suite('AgentService (node dispatcher)', () => {
 					}, { target: [concurrent.handle, handle].sort(), source: 0 });
 				});
 
-				test('a chat whose own worktree transfers with it is marked as having it announced already', async () => {
-					const { service, source, target, peer } = await setupFolders();
+				test('an archived chat inheriting the session folders does not retain a share of a transferred worktree or prevent its announcement handover', async () => {
+					const { service, source, target, peer, archive } = await setupFolders();
+					const review = URI.parse(buildChatUri(source, 'review'));
+					await createStartedChat(service, source, review, { title: 'Review' });
+					await archive(review, source);
 					completeTurn(service, peer);
 					const store = getTestSessionStateStore(service);
 					const handle = generateUuid();
@@ -39865,7 +39951,10 @@ suite('AgentService (node dispatcher)', () => {
 
 					await service.moveChat(source, peer, { kind: 'session', session: target, after: undefined });
 
-					assert.deepStrictEqual(handedOver, [{ session: target.toString(), chat: peer.toString() }]);
+					assert.deepStrictEqual({
+						handedOver,
+						shares: await getTestAgentHostDatabase(service).readWorktreeCoOwners(other.toString()),
+					}, { handedOver: [{ session: target.toString(), chat: peer.toString() }], shares: [] });
 				});
 
 				test('a move shares the worktree a descendant of the moved chat works in, though the chat itself doesn\'t (L6, Block 5)', async () => {
@@ -45672,6 +45761,26 @@ suite('AgentService (node dispatcher)', () => {
 				});
 			});
 
+			test('importing an archive change updates the worktree owner without opening the peer', async () => {
+				const { svc, session, peer, apply } = await restoredPeer();
+				const state = getStateManager(svc);
+				const owner = buildChatUri(session, 'owner');
+				const workingDirectory = URI.file('/repo.worktrees/owner').toString();
+				getConfigurationService(svc).updateRootConfig({ [ChatMoveConfigKey.Enabled]: true });
+				state.registerRestoredChatSummary(session.toString(), owner, { storageResource: owner, workingDirectories: [workingDirectory] });
+				state.dispatchServerAction(session.toString(), { type: ActionType.SessionChatUpdated, chat: peer.toString(), changes: { workingDirectories: [workingDirectory] } });
+				await writeSessionAdditionalWorktrees(getTestSessionStateStore(svc), session, [{ handle: generateUuid(), workingDirectory, repositoryRoot: URI.file('/repo').toString(), chat: owner }]);
+				const movable = () => state.getSessionState(session.toString())?.chats.find(chat => chat.resource === owner)?.movable === true;
+				const before = movable();
+				await apply({ archived: true });
+				const archived = movable();
+				await apply({ archived: false });
+
+				assert.deepStrictEqual({ before, archived, restored: movable(), resolved: !!state.getChatState(peer.toString()) }, {
+					before: false, archived: true, restored: false, resolved: false,
+				});
+			});
+
 			test('a cleared draft does not come back from the restored draft when the peer is opened', async () => {
 				const { svc, session, peer, apply } = await restoredPeer();
 				// The import cleared the peer's durable draft, then announced it.
@@ -47736,6 +47845,194 @@ suite('AgentService (node dispatcher)', () => {
 				centralArtifacts: initialArtifacts,
 				restartedArtifacts: initialArtifacts,
 				restartedGitHubState: readSessionGitHubState(stateManager.getSessionSummary(sessionResource)?._meta, URI.joinPath(getWorktreesRoot(sourceDir), 'pr-42-session').toString()),
+			});
+		});
+
+		test('associates the pull request a draft picked after it was created once its first send checks it out', async () => {
+			class MaterializingAgent extends MockAgent {
+				private readonly _onDidMaterializeChat = new Emitter<IAgentMaterializeChatEvent>();
+				override readonly onDidMaterializeChat = this._onDidMaterializeChat.event;
+				override readonly chats: IAgentChats = withChatOverrides(getChatSurface(this), base => ({
+					createChat: (chat, context, options) => createProvisionalChat(base, chat, context, options),
+					sendMessage: async (chat, prompt, workingDirectories, ...rest) => {
+						const directories = URI.isUri(workingDirectories) ? [workingDirectories] : workingDirectories;
+						this._onDidMaterializeChat.fire({ chat, workingDirectories: directories, project: undefined });
+						return base.sendMessage(chat, prompt, workingDirectories, ...rest);
+					},
+				}));
+
+				override dispose(): void {
+					this._onDidMaterializeChat.dispose();
+					super.dispose();
+				}
+			}
+
+			const sourceDir = URI.file(mkdtempSync(`${tmpdir()}/agent-picked-pull-request-session-`));
+			disposables.add(toDisposable(() => {
+				rmSync(sourceDir.fsPath, { recursive: true, force: true });
+				rmSync(getWorktreesRoot(sourceDir).fsPath, { recursive: true, force: true });
+			}));
+			const pullRequestUrl = 'https://github.com/microsoft/vscode/pull/42';
+			const gitService = createNoopGitService();
+			gitService.getRepositoryRoot = async () => sourceDir;
+			gitService.revParse = async () => 'head';
+			// The worktree of the pull request is on its session branch
+			gitService.getCurrentBranch = async directory => directory.path.endsWith('/pr-42-session') ? 'user/agents/pr-42-session' : 'main';
+			gitService.getDefaultBranch = async () => ({ name: 'main', startPoint: 'origin/main' });
+			gitService.getFetchRemotes = async () => [{ name: 'origin', url: 'https://github.com/microsoft/vscode.git' }];
+			gitService.addWorktree = async (_root, options) => { mkdirSync(options.path.fsPath, { recursive: true }); return { gitLfsPointerFiles: false }; };
+			const database = new TestSessionDatabase();
+			const catalogDatabase = new TestAgentHostOrchestratorDatabase();
+			const sessionDataService = createSessionDataService(database);
+			const createService = () => disposables.add(createTestAgentService(
+				new NullLogService(), fileService, sessionDataService, { _serviceBrand: undefined } as IProductService, gitService,
+				undefined, undefined, undefined, undefined, undefined, [], undefined, undefined, catalogDatabase,
+			));
+			const localService = createService();
+			setTestAgentHostWorktreeIsolation(localService, disposables.add(new WorktreeIsolation(
+				{ _serviceBrand: undefined, generateBranchName: async () => { throw new Error('should not generate a branch'); } },
+				gitService,
+				{ _serviceBrand: undefined, captureSessionCredentialSource: (_session, source) => source, resolve: async url => ({ url, webHost: 'github.com', owner: 'microsoft', repo: 'vscode', number: 42, headRef: 'feature/pr', baseRef: 'main' }) },
+				sessionDataService,
+				getTestSessionStateStore(localService),
+				new NullLogService(),
+			)));
+			const agent = new MaterializingAgent('copilot');
+			disposables.add(toDisposable(() => agent.dispose()));
+			registerTestAgentProvider(localService, agent);
+			const stateManager = getStateManager(localService);
+
+			const session = await localService.createSession({
+				legacyChatUris: true,
+				provider: agent.id,
+				session: AgentSession.uri(agent.id, 'session'),
+				workingDirectories: [sourceDir],
+				config: { [SessionConfigKey.Isolation]: 'worktree', [SessionConfigKey.Branch]: 'main', [SessionConfigKey.WorktreeBranchPrefix]: 'user/' },
+			});
+			const sessionResource = session.toString();
+			const atCreation = readSessionGitHubState(stateManager.getSessionSummary(sessionResource)?._meta, sourceDir.toString())?.pullRequestUrls;
+			localService.dispatchAction(sessionResource, { type: ActionType.SessionConfigChanged, config: { [SessionConfigKey.PullRequestUrl]: pullRequestUrl } }, 'client', 1);
+			const chat = buildDefaultChatUri(sessionResource);
+			const sent = Event.toPromise(agent.onDidSendMessage);
+			localService.dispatchAction(chat, chatTurnStarted('turn-1', 'Review this pull request.', '2026-10-06T00:00:00.000Z'), 'client', 2);
+			await sent;
+			await localService.whenCatalogReconciliationIdle();
+			const summary = stateManager.getSessionSummary(sessionResource);
+			const gitHubState = readSessionGitHubState(summary?._meta, summary?.workingDirectories?.[0]);
+			const artifacts = readSessionArtifacts(summary?._meta);
+			const central = catalogDataOf(await catalogDatabase.getSessionV2(sessionResource));
+			const restarted = createService();
+			await restarted.whenCatalogReconciliationIdle();
+			const [listed] = await restarted.listSessions();
+
+			assert.deepStrictEqual({
+				atCreation,
+				workingDirectory: summary?.workingDirectories?.[0],
+				gitHubState: {
+					owner: gitHubState?.owner,
+					repo: gitHubState?.repo,
+					pullRequestUrls: gitHubState?.pullRequestUrls,
+					associatedPullRequestUrls: gitHubState?.associatedPullRequestUrls,
+					pullRequestBranchName: gitHubState?.pullRequestBranchName,
+				},
+				artifacts: artifacts.map(artifact => ({ type: artifact.type, link: artifact.link, isArtifact: artifact.isArtifact })),
+				persistedArtifacts: parseSessionArtifacts(await database.getMetadata(SESSION_ARTIFACTS_KEY)).artifacts,
+				centralArtifacts: readSessionArtifacts(central?._meta),
+				restartedArtifacts: readSessionArtifacts(listed?._meta),
+			}, {
+				atCreation: undefined,
+				workingDirectory: URI.joinPath(getWorktreesRoot(sourceDir), 'pr-42-session').toString(),
+				gitHubState: { owner: 'microsoft', repo: 'vscode', pullRequestUrls: [pullRequestUrl], associatedPullRequestUrls: [pullRequestUrl], pullRequestBranchName: 'user/agents/pr-42-session' },
+				artifacts: [{ type: SessionArtifactType.PullRequest, link: pullRequestUrl, isArtifact: true }],
+				persistedArtifacts: artifacts,
+				centralArtifacts: artifacts,
+				restartedArtifacts: artifacts,
+			});
+		});
+
+		test('associates the pull request whose branch a folder draft checked out once its first send runs on that branch', async () => {
+			class MaterializingAgent extends MockAgent {
+				private readonly _onDidMaterializeChat = new Emitter<IAgentMaterializeChatEvent>();
+				override readonly onDidMaterializeChat = this._onDidMaterializeChat.event;
+				override readonly chats: IAgentChats = withChatOverrides(getChatSurface(this), base => ({
+					createChat: (chat, context, options) => createProvisionalChat(base, chat, context, options),
+					sendMessage: async (chat, prompt, workingDirectories, ...rest) => {
+						const directories = URI.isUri(workingDirectories) ? [workingDirectories] : workingDirectories;
+						this._onDidMaterializeChat.fire({ chat, workingDirectories: directories, project: undefined });
+						return base.sendMessage(chat, prompt, workingDirectories, ...rest);
+					},
+				}));
+
+				override dispose(): void {
+					this._onDidMaterializeChat.dispose();
+					super.dispose();
+				}
+			}
+
+			const sourceDir = URI.file('/repo');
+			const pullRequestUrl = 'https://github.com/microsoft/vscode/pull/42';
+			// The user switched the folder to another branch after the draft checked the pull request out
+			let currentBranch = 'main';
+			const gitService = createNoopGitService();
+			gitService.getCurrentBranch = async () => currentBranch;
+			gitService.getRepositoryRoot = async () => sourceDir;
+			gitService.getDefaultBranch2 = async () => ({ kind: GitRefType.RemoteHead, ref: 'refs/remotes/origin/main', name: 'origin/main', remote: 'origin' });
+			const localService = disposables.add(createTestAgentService(new NullLogService(), fileService, createSessionDataService(new TestSessionDatabase()), { _serviceBrand: undefined } as IProductService, gitService));
+			const agent = new MaterializingAgent('copilot');
+			disposables.add(toDisposable(() => agent.dispose()));
+			registerTestAgentProvider(localService, agent);
+			const stateManager = getStateManager(localService);
+			const gitStateService = getTestGitStateService(localService);
+			const startFromCheckout = async (id: string) => {
+				const session = (await localService.createSession({
+					legacyChatUris: true,
+					provider: agent.id,
+					session: AgentSession.uri(agent.id, id),
+					workingDirectories: [sourceDir],
+					config: { [SessionConfigKey.Isolation]: 'folder', [SessionConfigKey.Branch]: 'feature/pr' },
+				})).toString();
+				// The pull request targets a release branch, not the default branch
+				gitStateService.setDraftPullRequestCheckout!(session, { pullRequestUrl, branchName: 'feature/pr', baseBranch: 'refs/remotes/origin/release' });
+				// As the Git state refresh after the checkout finds it, without associating it
+				await gitStateService.setSessionGitHubState(session, { owner: 'microsoft', repo: 'vscode', pullRequestUrls: [pullRequestUrl], pullRequestBranchName: 'feature/pr' });
+				const sent = Event.toPromise(agent.onDidSendMessage);
+				localService.dispatchAction(buildDefaultChatUri(session), chatTurnStarted('turn-1', 'Review this pull request.', '2026-10-06T00:00:00.000Z'), 'client', 1);
+				await sent;
+				const summary = stateManager.getSessionSummary(session);
+				const gitHubState = readSessionGitHubState(summary?._meta, summary?.workingDirectories?.[0]);
+				return {
+					gitHubState: {
+						owner: gitHubState?.owner,
+						repo: gitHubState?.repo,
+						associatedPullRequestUrls: gitHubState?.associatedPullRequestUrls,
+						pullRequestBranchName: gitHubState?.pullRequestBranchName,
+					},
+					artifacts: readSessionArtifacts(summary?._meta).map(artifact => ({ type: artifact.type, link: artifact.link, isArtifact: artifact.isArtifact })),
+					baseBranch: await getTestSessionStateStore(localService).readBaseBranchWithoutImport(URI.parse(session), undefined),
+					// The first send takes what the draft's checkout remembered
+					remembered: gitStateService.takeDraftPullRequestCheckout!(session),
+				};
+			};
+
+			// First, as the sessions share one test database: the send on the pull request's branch replaces the default base that this one records
+			const switchedAway = await startFromCheckout('switched-away');
+			currentBranch = 'feature/pr';
+			const onPullRequestBranch = await startFromCheckout('on-branch');
+
+			assert.deepStrictEqual({ onPullRequestBranch, switchedAway }, {
+				onPullRequestBranch: {
+					gitHubState: { owner: 'microsoft', repo: 'vscode', associatedPullRequestUrls: [pullRequestUrl], pullRequestBranchName: 'feature/pr' },
+					artifacts: [{ type: SessionArtifactType.PullRequest, link: pullRequestUrl, isArtifact: true }],
+					baseBranch: 'refs/remotes/origin/release',
+					remembered: undefined,
+				},
+				switchedAway: {
+					gitHubState: { owner: 'microsoft', repo: 'vscode', associatedPullRequestUrls: undefined, pullRequestBranchName: 'feature/pr' },
+					artifacts: [],
+					// The default branch, which the first send records
+					baseBranch: 'refs/remotes/origin/main',
+					remembered: undefined,
+				},
 			});
 		});
 
