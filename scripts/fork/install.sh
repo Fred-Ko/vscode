@@ -83,6 +83,83 @@ migrate_profile() {
 	copy_legacy_directory "$HOME/.vscode-oss-shared" "$HOME/.vskode-shared"
 }
 
+install_finder_service() {
+	services="$HOME/Library/Services"
+	workflow="$services/Open in VSKode.workflow"
+	if [ -e "$workflow" ] || [ -L "$workflow" ]; then
+		if [ -L "$workflow" ] || [ ! -f "$workflow/Contents/.vskode-managed" ]; then
+			printf '기존 사용자 서비스 유지: %s\n' "$workflow"
+			return 0
+		fi
+	fi
+	mkdir -p "$services"
+	service_stage=$(mktemp -d "$services/.vskode-service.XXXXXX")
+	contents="$service_stage/new.workflow/Contents"
+	mkdir -p "$contents"
+	touch "$contents/.vskode-managed"
+	ln -s "$destination/Contents/Resources/app/bin/code" "$contents/cli"
+	cat > "$contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>dev.vskode.finder.open</string>
+  <key>CFBundleName</key><string>Open in VSKode</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>NSServices</key><array><dict>
+    <key>NSMenuItem</key><dict><key>default</key><string>Open in VSKode</string></dict>
+    <key>NSMessage</key><string>runWorkflowAsService</string>
+    <key>NSRequiredContext</key><dict><key>NSApplicationIdentifier</key><string>com.apple.finder</string></dict>
+    <key>NSSendFileTypes</key><array><string>public.folder</string><string>public.directory</string></array>
+  </dict></array>
+</dict></plist>
+PLIST
+	cat > "$contents/document.wflow" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>AMDocumentVersion</key><string>2</string>
+  <key>actions</key><array><dict><key>action</key><dict>
+    <key>ActionBundlePath</key><string>/System/Library/Automator/Run Shell Script.action</string>
+    <key>ActionName</key><string>Run Shell Script</string>
+    <key>BundleIdentifier</key><string>com.apple.RunShellScript</string>
+    <key>Class Name</key><string>RunShellScriptAction</string>
+    <key>UUID</key><string>03E08DBF-B3DA-4BBA-B667-059F52733B31</string>
+    <key>AMAccepts</key><dict>
+      <key>Container</key><string>List</string>
+      <key>Types</key><array><string>com.apple.cocoa.path</string></array>
+    </dict>
+    <key>ActionParameters</key><dict>
+      <key>inputMethod</key><integer>1</integer>
+      <key>shell</key><string>/bin/sh</string>
+      <key>COMMAND_STRING</key><string>set -e
+for folder in "$@"; do
+    if [ -d "$folder" ]; then
+        "$HOME/Library/Services/Open in VSKode.workflow/Contents/cli" --new-window "$folder"
+    fi
+done</string>
+    </dict>
+  </dict></dict></array>
+  <key>connectors</key><dict/>
+  <key>workflowMetaData</key><dict>
+    <key>serviceApplicationBundleID</key><string>com.apple.finder</string>
+    <key>serviceApplicationPath</key><string>/System/Library/CoreServices/Finder.app</string>
+    <key>serviceInputTypeIdentifier</key><string>com.apple.Automator.fileSystemObject.folder</string>
+    <key>serviceOutputTypeIdentifier</key><string>com.apple.Automator.nothing</string>
+    <key>serviceProcessesInput</key><false/>
+    <key>workflowTypeIdentifier</key><string>com.apple.Automator.servicesMenu</string>
+  </dict>
+</dict></plist>
+PLIST
+	if [ -d "$workflow" ]; then mv "$workflow" "$service_stage/previous.workflow"; fi
+	if ! mv "$service_stage/new.workflow" "$workflow"; then
+		if [ -d "$service_stage/previous.workflow" ]; then mv "$service_stage/previous.workflow" "$workflow"; fi
+		return 1
+	fi
+	rm -rf "$service_stage"
+	if [ -x /System/Library/CoreServices/pbs ]; then
+		/System/Library/CoreServices/pbs -update || true
+	fi
+}
+
 main() {
 	version=latest
 	while [ "$#" -gt 0 ]; do
@@ -181,6 +258,7 @@ main() {
 			ln -sfn "$destination/Contents/Resources/app/bin/code" "$bin_dir/code"
 		fi
 		ln -sfn "$destination/Contents/Resources/app/bin/code" "$bin_dir/code-oss"
+		install_finder_service
 		printf '앱 설치 위치: %s\n' "$destination"
 		printf '터미널 명령: %s/code-oss\n' "$bin_dir"
 	fi

@@ -3,6 +3,7 @@
 import hashlib
 import fcntl
 import os
+import plistlib
 from pathlib import Path
 import pty
 import select
@@ -209,6 +210,27 @@ shutil.move(str(source),str(dest))
                         self.assertEqual((home / name).read_text(), 'original')
                         target.write_text('updated')
                 self.assertFalse(list(home.glob('.vskode-migration.*')))
+
+    def test_finder_service_on_install_and_update(self):
+        target = self.old_app()
+        contents = self.root / 'Library/Services/Open in VSKode.workflow/Contents'
+        for _ in range(2):
+            result = self.run_installer('--version', TAG)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            service = plistlib.loads((contents / 'Info.plist').read_bytes())['NSServices'][0]
+            self.assertEqual(service['NSRequiredContext']['NSApplicationIdentifier'], 'com.apple.finder')
+            workflow = plistlib.loads((contents / 'document.wflow').read_bytes())
+            script = workflow['actions'][0]['action']['ActionParameters']['COMMAND_STRING']
+            self.assertEqual((contents / 'cli').resolve(), (target / 'Contents/Resources/app/bin/code').resolve())
+        cli = contents / 'cli'
+        cli.unlink()
+        cli.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        cli.chmod(0o755)
+        folder = self.root / '한글 폴더'
+        folder.mkdir()
+        result = subprocess.run(['sh', '-c', script, 'service', str(folder), str(cli), str(target)],
+                                env=self.env, check=True, capture_output=True, text=True)
+        self.assertEqual(result.stdout.splitlines(), ['--new-window', str(folder), '--new-window', str(target)])
 
     def test_macos_migrates_legacy_install_and_profile(self):
         legacy = self.install_dir / 'Code - OSS.app'
