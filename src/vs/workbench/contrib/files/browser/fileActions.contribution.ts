@@ -500,7 +500,7 @@ MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	order: 15,
 	command: {
 		id: OPEN_FOLDER_IN_NEW_WINDOW_COMMAND_ID,
-		title: nls.localize('explorerOpenFolderInNewWindow', "새 창에서 열기"),
+		title: nls.localize('explorerOpenFolderInNewWindow', "Open in New Window"),
 	},
 	when: ContextKeyExpr.and(ExplorerFolderContext, ResourceContextKey.HasResource)
 });

@@ -16,7 +16,7 @@ import { registerTerminalAction } from './terminalActions.js';
 export function registerTerminalPaneLayoutActions(): IDisposable {
 	return registerTerminalAction({
 		id: TerminalCommandId.EqualizePanes,
-		title: localize2('terminalEqualizePanes', "터미널 분할 크기 균등화"),
+		title: localize2('terminalEqualizePanes', "Equalize Pane Sizes"),
 		precondition: TerminalContextKeys.paneZoomAvailable,
 		keybinding: {
 			mac: { primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Equal },

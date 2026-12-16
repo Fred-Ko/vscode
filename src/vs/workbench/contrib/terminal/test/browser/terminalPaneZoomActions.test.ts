@@ -67,6 +67,6 @@ suite('Workbench - Terminal pane zoom action', () => {
 		const id = TerminalCommandId.TogglePaneZoom;
 		const items = (menu: MenuId) => MenuRegistry.getMenuItems(menu).filter(isIMenuItem).filter(item => item.command.id === id);
 		deepStrictEqual({ palette: items(MenuId.CommandPalette).length, terminalMenu: items(MenuId.MenubarTerminalMenu).length, context: items(MenuId.TerminalInstanceContext).length, buttons: items(MenuId.ViewTitle).length, skipShell: DEFAULT_COMMANDS_TO_SKIP_SHELL.includes(id) }, { palette: 1, terminalMenu: 1, context: 1, buttons: 2, skipShell: true });
-		strictEqual(items(MenuId.ViewTitle).some(item => !item.command.icon && item.command.title === '개별 확대 중 · 복원'), true);
+		strictEqual(items(MenuId.ViewTitle).some(item => !item.command.icon && item.command.title === 'Zoomed · Restore'), true);
 	});
 });

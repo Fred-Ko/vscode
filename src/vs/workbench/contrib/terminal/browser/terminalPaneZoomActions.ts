@@ -19,13 +19,13 @@ export function registerTerminalPaneZoomAction(): IDisposable {
 	const store = new DisposableStore();
 	store.add(registerTerminalAction({
 		id: TerminalCommandId.TogglePaneZoom,
-		title: localize2('terminalTogglePaneZoom', "현재 터미널 확대/복원"),
-		tooltip: localize('terminalZoomPaneTooltip', "현재 터미널 확대"),
+		title: localize2('terminalTogglePaneZoom', "Toggle Pane Zoom"),
+		tooltip: localize('terminalZoomPaneTooltip', "Zoom Active Pane"),
 		icon: Codicon.screenFull,
 		toggled: {
 			condition: TerminalContextKeys.paneZoomed,
-			title: localize('terminalRestorePane', "터미널 분할 배치 복원"),
-			tooltip: localize('terminalRestorePaneTooltip', "개별 확대 중 — 터미널 분할 배치 복원"),
+			title: localize('terminalRestorePane', "Restore Split Layout"),
+			tooltip: localize('terminalRestorePaneTooltip', "Restore Split Layout"),
 			icon: Codicon.screenNormal
 		},
 		precondition: TerminalContextKeys.paneZoomAvailable,
@@ -56,8 +56,8 @@ export function registerTerminalPaneZoomAction(): IDisposable {
 	store.add(MenuRegistry.appendMenuItem(MenuId.ViewTitle, {
 		command: {
 			id: TerminalCommandId.TogglePaneZoom,
-			title: localize('terminalPaneZoomStatus', "개별 확대 중 · 복원"),
-			tooltip: localize('terminalPaneZoomRestoreButton', "터미널 분할 배치 복원"),
+			title: localize('terminalPaneZoomStatus', "Zoomed · Restore"),
+			tooltip: localize('terminalPaneZoomRestoreButton', "Restore Split Layout"),
 			toggled: TerminalContextKeys.paneZoomed
 		},
 		group: 'navigation',
