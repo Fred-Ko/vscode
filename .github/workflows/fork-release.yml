@@ -52,7 +52,7 @@ jobs:
             arch: x64
             asset: linux-x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       BUILD_SOURCEVERSION: ${{ github.sha }}
       VSCODE_QUALITY: stable
@@ -91,7 +91,16 @@ jobs:
           pnpm install --frozen-lockfile
       - name: 패키지 회귀 검증
         run: node --test build/lib/test/npmPackage.test.ts
-      - name: 앱 빌드
+      - name: Open Remote SSH 서버 주소 설정
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const product = require('./product.json');
+          const tag = 'build-' + process.env.GITHUB_RUN_NUMBER + '-' + process.env.BUILD_SOURCEVERSION.slice(0, 12);
+          product.serverDownloadUrlTemplate = 'https://github.com/Fred-Ko/vscode/releases/download/' + tag + '/vskode-reh-${os}-${arch}.tar.gz';
+          fs.writeFileSync('product.json', JSON.stringify(product, null, '\t') + '\n');
+          NODE
+      - name: 앱과 원격 서버 빌드
         env:
           BUILD_TARGET: ${{ matrix.target }}
         run: |
@@ -102,6 +111,45 @@ jobs:
             export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=6144"
           fi
           pnpm run gulp "vscode-$BUILD_TARGET-min"
+          pnpm run gulp "vscode-reh-$BUILD_TARGET-min"
+      - name: 원격 서버 압축 및 설치 구조 검증
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p release-assets
+          archive="release-assets/vskode-reh-$BUILD_TARGET.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$archive" -C .. "vscode-reh-$BUILD_TARGET"
+          server=$(mktemp -d)
+          trap 'rm -rf "$server"' EXIT
+          tar -xzf "$archive" -C "$server" --strip-components 1
+          if [ "$RUNNER_OS" = macOS ]; then
+            client='../VSCode-darwin-arm64/VSKode.app/Contents/Resources/app'
+            lipo -archs "$server/node" | grep -x arm64
+          else
+            client='../VSCode-linux-x64/resources/app'
+          fi
+          test -x "$server/node"
+          test -s "$server/out/server-main.js"
+          test -s "$server/out/bootstrap-fork.js"
+          launcher=$(node -p "require('./product.json').serverApplicationName")
+          test -x "$server/bin/$launcher"
+          node - "$client" "$server" "$archive" <<'NODE'
+          const assert = require('node:assert/strict');
+          const [client, server, archive] = process.argv.slice(2);
+          const app = require(client + '/product.json');
+          const remote = require(server + '/product.json');
+          assert.equal(app.commit, process.env.BUILD_SOURCEVERSION);
+          assert.equal(remote.commit, app.commit);
+          assert.equal(remote.version, app.version);
+          assert.equal(remote.serverApplicationName, app.serverApplicationName);
+          const [os, arch] = process.env.BUILD_TARGET.split('-');
+          const url = app.serverDownloadUrlTemplate.replace('${os}', os).replace('${arch}', arch);
+          const tag = 'build-' + process.env.GITHUB_RUN_NUMBER + '-' + app.commit.slice(0, 12);
+          assert.equal(url, 'https://github.com/Fred-Ko/vscode/releases/download/' + tag + '/' + require('node:path').basename(archive));
+          NODE
+          if [ "$RUNNER_OS" = Linux ]; then
+            "$server/bin/$launcher" --version | grep -Fx "$BUILD_SOURCEVERSION"
+          fi
       - name: macOS 서명 및 DMG 생성
         if: runner.os == 'macOS'
         run: |
@@ -178,9 +226,9 @@ jobs:
           set -euo pipefail
           cp scripts/fork/install.sh release-assets/install.sh
           cd release-assets
-          test -s vskode-macos-arm64.dmg
-          test -s vskode-linux-x86_64.rpm
-          sha256sum vskode-macos-arm64.dmg vskode-linux-x86_64.rpm install.sh > SHA256SUMS
+          assets=(vskode-macos-arm64.dmg vskode-linux-x86_64.rpm vskode-reh-darwin-arm64.tar.gz vskode-reh-linux-x64.tar.gz install.sh)
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          sha256sum "${assets[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
           tag="build-$GITHUB_RUN_NUMBER-${SOURCE_SHA:0:12}"
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
@@ -196,6 +244,7 @@ jobs:
 
           - Apple Silicon Mac: `vskode-macos-arm64.dmg`
           - Fedora x86_64: `vskode-linux-x86_64.rpm`
+          - Open Remote SSH 자동 설치용 서버: `vskode-reh-darwin-arm64.tar.gz`, `vskode-reh-linux-x64.tar.gz`
           - 파일 검증: `SHA256SUMS`
 
           DMG를 열고 VSKode를 Applications 폴더로 드래그하면 설치됩니다.
@@ -212,6 +261,6 @@ jobs:
           macOS 앱은 로컬 서명만 적용했으며 Apple 공증은 적용하지 않았습니다.
           처음 실행할 때 macOS의 보안 설정에서 실행 허용이 필요할 수 있습니다.
           NOTES
-          gh release upload "$tag" vskode-macos-arm64.dmg vskode-linux-x86_64.rpm install.sh SHA256SUMS --clobber
+          gh release upload "$tag" "${assets[@]}" SHA256SUMS --clobber
           gh release edit "$tag" --notes-file ../release-notes.md --draft=false --latest
           echo "릴리즈: https://github.com/$GH_REPO/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"

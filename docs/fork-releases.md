@@ -37,11 +37,19 @@ sudo dnf install ./vskode-linux-x86_64.rpm
 
 Linux에서는 `sha256sum --check SHA256SUMS`, macOS에서는 `shasum -a 256 --check SHA256SUMS`로 파일을 검증할 수 있습니다. 수동 검증 시에는 체크섬 목록에 있는 파일을 같은 폴더에 모두 내려받습니다.
 
+## Open Remote SSH 서버
+
+앱과 같은 커밋으로 macOS ARM64용 `vskode-reh-darwin-arm64.tar.gz`와 Linux x64용 `vskode-reh-linux-x64.tar.gz`를 빌드합니다. 릴리즈 워크플로는 앱을 빌드하기 전에 `product.json`의 `serverDownloadUrlTemplate`에 해당 릴리즈 태그와 `vskode-reh-${os}-${arch}.tar.gz`를 지정합니다. 따라서 다른 버전이 출시돼도 설치된 앱에 맞는 서버를 받습니다.
+
+Open Remote SSH 0.6.2에서는 `remote.SSH.serverVersion`의 기본값인 `match`를 사용합니다. 사용자가 지정한 `remote.SSH.serverDownloadUrlTemplate`은 앱의 주소보다 우선합니다. 기존에 임시 주소를 설정했다면 해당 설정을 지워야 앱의 주소를 사용합니다.
+
+워크플로는 확장과 동일하게 최상위 폴더 한 단계를 제거해 압축을 풀고, 실행 파일과 앱·서버의 커밋 및 버전 일치 여부를 확인합니다. Linux에서는 서버의 `--version`을 실행하고 Intel Mac 빌드 환경에서는 Node.js 바이너리의 ARM64 아키텍처를 검사합니다. 릴리즈 후에는 해당 커밋의 서버가 없는 호스트에서 SSH로 접속해 다운로드 주소와 원격 Extension Host 실행을 확인합니다.
+
 ## 릴리즈 구성과 실패 처리
 
 빌드는 기존 VS Code의 플랫폼별 `vscode-darwin-arm64-min`, `vscode-linux-x64-min` 작업을 사용합니다. Linux 네이티브 모듈은 업스트림의 sysroot·컴파일러 설정으로 빌드합니다. Fedora RPM 정의는 `build/fork/code-oss.spec`에 분리하며, RPM의 자동 의존성 계산을 사용하고 앱에 포함된 라이브러리는 시스템 패키지 의존성에서 제외합니다. 선택적인 Microsoft 네이티브 로그인 브로커의 Ubuntu 전용 바이너리는 RPM 자동 의존성 검사에서 제외합니다. 일반 앱 실행 의존성과 시스템 libcurl 요구는 유지합니다. Fedora 컨테이너에서 RPM 설치와 `code-oss --version` 실행을 확인합니다.
 
-두 플랫폼이 모두 성공해야 릴리즈를 공개합니다. 파일 업로드와 체크섬 생성이 끝날 때까지 초안 상태를 유지하며, 이미 공개한 같은 태그의 파일은 재실행으로 덮어쓰지 않습니다. 설치 스크립트와 두 패키지, 체크섬 파일을 함께 배포합니다. 실행 파일에는 빌드 대상 커밋이 기록됩니다.
+두 플랫폼이 모두 성공해야 릴리즈를 공개합니다. 파일 업로드와 체크섬 생성이 끝날 때까지 초안 상태를 유지하며, 이미 공개한 같은 태그의 파일은 재실행으로 덮어쓰지 않습니다. 설치 스크립트와 앱 패키지 두 개, 원격 서버 두 개, 체크섬 파일을 함께 배포합니다. 실행 파일에는 빌드 대상 커밋이 기록됩니다.
 
 macOS 앱은 `macos-15-intel`에서 ARM64로 교차 빌드하고 서명과 DMG 무결성을 검사합니다. Linux 빌드는 `ubuntu-24.04` x86_64 러너에서 수행하고 Fedora에서 설치를 검증합니다. Windows, Intel Mac과 Linux ARM64 빌드는 생성하지 않습니다.
 
