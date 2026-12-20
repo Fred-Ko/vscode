@@ -8,8 +8,10 @@ import { isDefined } from '../../../base/common/types.js';
 import { TargetPlatform } from '../../extensions/common/extensions.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 import { ILogService, LogLevel } from '../../log/common/log.js';
+import { IProductService } from '../../product/common/productService.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
 import { ExtensionSignatureVerificationCode } from '../common/extensionManagement.js';
+import { isOpenVSXGallery, verifyOpenVSXSignature } from './openVSXSignatureVerification.js';
 
 export const IExtensionSignatureVerificationService = createDecorator<IExtensionSignatureVerificationService>('IExtensionSignatureVerificationService');
 
@@ -29,9 +31,11 @@ export interface IExtensionSignatureVerificationService {
 	 * @param version The extension version.
 	 * @param vsixFilePath The extension file path.
 	 * @param signatureArchiveFilePath The signature archive file path.
+	 * @param clientTargetPlatform The platform of the client issuing the installation.
+	 * @param extensionTargetPlatform The platform of the downloaded extension, used to resolve the Open VSX signing key.
 	 * @returns returns the verification result or undefined if the verification was not executed.
 	 */
-	verify(extensionId: string, version: string, vsixFilePath: string, signatureArchiveFilePath: string, clientTargetPlatform?: TargetPlatform): Promise<IExtensionSignatureVerificationResult | undefined>;
+	verify(extensionId: string, version: string, vsixFilePath: string, signatureArchiveFilePath: string, clientTargetPlatform?: TargetPlatform, extensionTargetPlatform?: TargetPlatform): Promise<IExtensionSignatureVerificationResult | undefined>;
 }
 
 declare namespace vsceSign {
@@ -56,6 +60,7 @@ export class ExtensionSignatureVerificationService implements IExtensionSignatur
 	constructor(
 		@ILogService private readonly logService: ILogService,
 		@ITelemetryService private readonly telemetryService: ITelemetryService,
+		@IProductService private readonly productService: IProductService,
 	) { }
 
 	private vsceSign(): Promise<typeof vsceSign> {
@@ -71,11 +76,12 @@ export class ExtensionSignatureVerificationService implements IExtensionSignatur
 		return import(mod);
 	}
 
-	public async verify(extensionId: string, version: string, vsixFilePath: string, signatureArchiveFilePath: string, clientTargetPlatform?: TargetPlatform): Promise<IExtensionSignatureVerificationResult | undefined> {
-		let module: typeof vsceSign;
+	public async verify(extensionId: string, version: string, vsixFilePath: string, signatureArchiveFilePath: string, clientTargetPlatform?: TargetPlatform, extensionTargetPlatform?: TargetPlatform): Promise<IExtensionSignatureVerificationResult | undefined> {
+		const openVSX = isOpenVSXGallery(this.productService.extensionsGallery?.serviceUrl);
+		let module: typeof vsceSign | undefined;
 
 		try {
-			module = await this.vsceSign();
+			module = openVSX ? undefined : await this.vsceSign();
 		} catch (error) {
 			this.logService.error('Could not load vsce-sign module', getErrorMessage(error));
 			this.logService.info(`Extension signature verification is not done: ${extensionId}`);
@@ -87,7 +93,9 @@ export class ExtensionSignatureVerificationService implements IExtensionSignatur
 
 		try {
 			this.logService.trace(`Verifying extension signature for ${extensionId}...`);
-			result = await module.verify(vsixFilePath, signatureArchiveFilePath, this.logService.getLevel() === LogLevel.Trace);
+			result = module
+				? await module.verify(vsixFilePath, signatureArchiveFilePath, this.logService.getLevel() === LogLevel.Trace)
+				: { code: await verifyOpenVSXSignature(extensionId, version, extensionTargetPlatform, vsixFilePath, signatureArchiveFilePath), didExecute: true };
 		} catch (e) {
 			result = {
 				code: ExtensionSignatureVerificationCode.UnknownError,
