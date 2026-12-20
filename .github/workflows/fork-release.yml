@@ -124,15 +124,18 @@ jobs:
           tar -xzf "$archive" -C "$server" --strip-components 1
           if [ "$RUNNER_OS" = macOS ]; then
             client='../VSCode-darwin-arm64/VSKode.app/Contents/Resources/app'
+            test -x "$client/bin/code"
             lipo -archs "$server/node" | grep -x arm64
           else
             client='../VSCode-linux-x64/resources/app'
+            test -x ../VSCode-linux-x64/bin/code
           fi
           test -x "$server/node"
           test -s "$server/out/server-main.js"
           test -s "$server/out/bootstrap-fork.js"
           launcher=$(node -p "require('./product.json').serverApplicationName")
           test -x "$server/bin/$launcher"
+          test -x "$server/bin/remote-cli/code"
           node - "$client" "$server" "$archive" <<'NODE'
           const assert = require('node:assert/strict');
           const [client, server, archive] = process.argv.slice(2);
@@ -156,6 +159,11 @@ jobs:
           app='../VSCode-darwin-arm64/VSKode.app'
           lipo -archs "$app/Contents/MacOS/VSKode" | grep -x arm64
           APP_PATH="$app" node build/darwin/verify-macho.ts arm64
+          # Verify the actual bundle, including the resource referenced by Finder.
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = dev.vskode.app
+          icon=$(plutil -extract CFBundleIconFile raw "$plist")
+          cmp resources/darwin/code.icns "$app/Contents/Resources/$icon"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           # Intel 실행기에서도 패키지의 CLI와 리소스가 로드되는지 검사합니다.
@@ -166,6 +174,7 @@ jobs:
           trap 'rm -rf "$dmg_contents"' EXIT
           ditto "$app" "$dmg_contents/VSKode.app"
           ln -s /Applications "$dmg_contents/Applications"
+          touch "$dmg_contents/VSKode.app"
           hdiutil create -volname VSKode -srcfolder "$dmg_contents" -fs HFS+ -format UDZO release-assets/vskode-macos-arm64.dmg
           hdiutil verify release-assets/vskode-macos-arm64.dmg
       - name: Fedora RPM 생성
@@ -173,22 +182,22 @@ jobs:
         run: |
           version=$(node -p 'require("./package.json").version.replace(/-.*/, "")')
           mkdir -p .build/fork-rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} release-assets
-          rpmbuild -bb build/fork/code-oss.spec \
+          rpmbuild -bb build/fork/vskode.spec \
             --define "_topdir $PWD/.build/fork-rpm" \
             --define "app_source $PWD/../VSCode-linux-x64" \
             --define "source_root $PWD" \
             --define "app_version $version" \
             --define "app_release $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-          cp .build/fork-rpm/RPMS/x86_64/code-oss-*.rpm release-assets/vskode-linux-x86_64.rpm
+          cp .build/fork-rpm/RPMS/x86_64/vskode-*.rpm release-assets/vskode-linux-x86_64.rpm
           test "$(rpm -qp --queryformat '%{ARCH}' release-assets/vskode-linux-x86_64.rpm)" = x86_64
       - name: Fedora에서 RPM 설치 및 실행 확인
         if: runner.os == 'Linux'
         run: |
           docker run --rm -e BUILD_SOURCEVERSION -v "$PWD/release-assets:/packages:ro" fedora:latest \
             bash -euo pipefail -c '
-              dnf --assumeyes install /packages/vskode-linux-x86_64.rpm >/tmp/code-oss-install.log 2>&1 || { cat /tmp/code-oss-install.log; exit 1; }
-              code-oss --no-sandbox --user-data-dir=/tmp/code-oss-smoke --version | tee /tmp/code-oss-version.txt
-              grep -Fx "$BUILD_SOURCEVERSION" /tmp/code-oss-version.txt
+              dnf --assumeyes install /packages/vskode-linux-x86_64.rpm >/tmp/vskode-install.log 2>&1 || { cat /tmp/vskode-install.log; exit 1; }
+              code --no-sandbox --user-data-dir=/tmp/vskode-smoke --version | tee /tmp/vskode-version.txt
+              grep -Fx "$BUILD_SOURCEVERSION" /tmp/vskode-version.txt
             '
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -255,7 +264,7 @@ jobs:
           curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh | sh
           ```
 
-          macOS는 `~/Applications/VSKode.app`에 설치하며 `~/.local/bin/code-oss` 명령을 만듭니다.
+          macOS는 `~/Applications/VSKode.app`에 설치하며 `~/.local/bin/code` 명령을 만듭니다.
           Fedora는 `sudo dnf install`로 RPM을 설치합니다.
           사용자 설정과 확장 폴더는 삭제하지 않습니다.
           macOS 앱은 로컬 서명만 적용했으며 Apple 공증은 적용하지 않았습니다.

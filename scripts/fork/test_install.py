@@ -88,7 +88,7 @@ else:
         self.mock('codesign', "import os,sys\nsys.exit(1 if os.environ.get('INVALID_SIGNATURE') else 0)\n")
         self.mock('mv', '''import os,sys,shutil,pathlib
 source,dest=map(pathlib.Path,sys.argv[1:])
-if os.environ.get('FAIL_REPLACEMENT') and source.name=='VSKode.app' and source.parent.name.startswith('.code-oss-install.'):sys.exit(1)
+if os.environ.get('FAIL_REPLACEMENT') and source.name=='VSKode.app' and source.parent.name.startswith('.vskode-install.'):sys.exit(1)
 shutil.move(str(source),str(dest))
 ''')
 
@@ -175,6 +175,17 @@ shutil.move(str(source),str(dest))
         self.assertIn(f'{REPOSITORY}/releases/download/{TAG}/vskode-linux-x86_64.rpm', log)
         self.assertIn(f'{REPOSITORY}/releases/download/{TAG}/SHA256SUMS', log)
         self.assertIn('dnf --assumeyes install ', log)
+
+    def test_only_upgrade_fork_rpm(self):
+        self.mock('rpm', '''import os,sys
+print('vskode' if '-qp' in sys.argv else os.environ['PREVIOUS_VENDOR'],end='')
+''')
+        self.env['PREVIOUS_VENDOR'] = 'other'
+        self.assertEqual(self.run_installer().returncode, 0)
+        self.assertNotIn('swap', self.log.read_text())
+        self.env['PREVIOUS_VENDOR'] = 'Fred-Ko'
+        self.assertEqual(self.run_installer().returncode, 0)
+        self.assertIn('dnf --assumeyes swap code-oss ', self.log.read_text())
 
     def test_legacy_release_asset(self):
         rpm = self.payload / 'vskode-linux-x86_64.rpm'
@@ -295,8 +306,10 @@ shutil.move(str(source),str(dest))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((target / 'Contents/Info.plist').is_file())
         self.assertFalse((target / 'previous-version').exists())
-        self.assertEqual((self.command_dir / 'code-oss').resolve(), (target / 'Contents/Resources/app/bin/code').resolve())
-        self.assertFalse(list(self.install_dir.glob('.code-oss-install.*')))
+        self.assertEqual((self.command_dir / 'code').resolve(), (target / 'Contents/Resources/app/bin/code').resolve())
+        self.assertFalse((self.command_dir / 'code-oss').is_symlink())
+        self.assertFalse((self.command_dir / 'vskode').is_symlink())
+        self.assertFalse(list(self.install_dir.glob('.vskode-install.*')))
 
     def test_invalid_macos_signature_preserves_existing_app(self):
         target = self.old_app()
@@ -309,12 +322,37 @@ shutil.move(str(source),str(dest))
         self.env['FAIL_REPLACEMENT'] = '1'
         self.assertNotEqual(self.run_installer('--version', TAG).returncode, 0)
         self.assertTrue((target / 'previous-version').is_file())
-        self.assertFalse(list(self.install_dir.glob('.code-oss-install.*')))
+        self.assertFalse(list(self.install_dir.glob('.vskode-install.*')))
+
+    def test_vskode_cli_uses_new_paths_and_preserves_other_commands(self):
+        self.old_app()
+        apps = self.root / 'new apps'
+        commands = self.root / 'new commands'
+        commands.mkdir()
+        self.env.update(VSKODE_INSTALL_DIR=str(apps), VSKODE_BIN_DIR=str(commands))
+        (commands / 'code').symlink_to(apps / 'Code - OSS.app/Contents/Resources/app/bin/code')
+        (commands / 'code-oss').symlink_to(apps / 'Code - OSS.app/Contents/Resources/app/bin/code')
+        result = self.run_installer('--version', TAG)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cli = apps / 'VSKode.app/Contents/Resources/app/bin/code'
+        self.assertEqual((commands / 'code').resolve(), cli.resolve())
+        self.assertEqual((commands / 'code-oss').resolve(), cli.resolve())
+        self.assertFalse((commands / 'vskode').exists())
+        self.assertNotIn('code-oss', result.stdout)
+
+    def test_existing_unrelated_code_symlink_is_preserved(self):
+        target = self.old_app()
+        self.command_dir.mkdir()
+        existing = self.command_dir / 'code'
+        existing.symlink_to('/other/editor')
+        self.assertNotEqual(self.run_installer('--version', TAG).returncode, 0)
+        self.assertEqual(os.readlink(existing), '/other/editor')
+        self.assertTrue((target / 'previous-version').is_file())
 
     def test_existing_cli_file_is_preserved(self):
         target = self.old_app()
         self.command_dir.mkdir()
-        existing = self.command_dir / 'code-oss'
+        existing = self.command_dir / 'code'
         existing.write_text('사용자의 기존 파일')
         self.assertNotEqual(self.run_installer('--version', TAG).returncode, 0)
         self.assertEqual(existing.read_text(), '사용자의 기존 파일')
@@ -339,7 +377,7 @@ shutil.move(str(source),str(dest))
                 self.assertIn('설치를 취소했습니다.', result.stdout)
                 self.assertTrue((target / 'previous-version').is_file())
                 self.assertNotIn('osascript ', self.log.read_text())
-                self.assertFalse(list(self.install_dir.glob('.code-oss-install.*')))
+                self.assertFalse(list(self.install_dir.glob('.vskode-install.*')))
 
     def test_running_app_without_tty_is_not_closed_or_replaced(self):
         target = self.old_app()

@@ -166,7 +166,7 @@ main() {
 		case "$1" in
 			--version) [ "$#" -ge 2 ] || fail '--version 뒤에 릴리즈 태그를 지정하세요.'; version=$2; shift 2 ;;
 			-h|--help)
-				printf '%s\n' '사용법: sh install.sh [--version 릴리즈태그]' '지원: macOS ARM64, Fedora x86_64(dnf)' 'macOS 기본 설치: ~/Applications, 명령: ~/.local/bin/code-oss' '설치 경로 변경: CODE_OSS_INSTALL_DIR, CODE_OSS_BIN_DIR'
+				printf '%s\n' '사용법: sh install.sh [--version 릴리즈태그]' '지원: macOS ARM64, Fedora x86_64(dnf)' 'macOS 기본 설치: ~/Applications, 명령: ~/.local/bin/code' '설치 경로 변경: VSKODE_INSTALL_DIR, VSKODE_BIN_DIR'
 				return ;;
 			*) fail "알 수 없는 옵션: $1" ;;
 		esac
@@ -191,7 +191,7 @@ main() {
 		case "$version" in ''|*[!A-Za-z0-9._-]*) fail '최신 릴리즈 태그가 올바르지 않습니다.' ;; esac
 	fi
 	base_url="$repository/releases/download/$version"
-	temporary=$(mktemp -d "${TMPDIR:-/tmp}/code-oss-install.XXXXXX")
+	temporary=$(mktemp -d "${TMPDIR:-/tmp}/vskode-install.XXXXXX")
 	stage=
 	target=
 	staging_profile=
@@ -232,12 +232,18 @@ main() {
 	[ "$actual" = "$expected" ] || fail '다운로드 파일의 SHA-256이 일치하지 않아 설치하지 않았습니다.'
 
 	if [ "$platform" = fedora ]; then
-		if [ "$(id -u)" -eq 0 ]; then dnf --assumeyes install "$temporary/$asset"
-		else command -v sudo >/dev/null 2>&1 || fail 'RPM 설치에 sudo가 필요합니다.'; sudo dnf --assumeyes install "$temporary/$asset"; fi
+		set -- install "$temporary/$asset"
+		# Only migrate an RPM published by this fork, never an unrelated Code OSS package.
+		if [ "$(rpm -qp --qf '%{NAME}' "$temporary/$asset" 2>/dev/null || true)" = vskode ] &&
+			[ "$(rpm -q --qf '%{VENDOR}' code-oss 2>/dev/null || true)" = Fred-Ko ]; then
+			set -- swap code-oss "$temporary/$asset"
+		fi
+		if [ "$(id -u)" -eq 0 ]; then dnf --assumeyes "$@"
+		else command -v sudo >/dev/null 2>&1 || fail 'RPM 설치에 sudo가 필요합니다.'; sudo dnf --assumeyes "$@"; fi
 		migrate_profile "${XDG_CONFIG_HOME:-$HOME/.config}"
 	else
-		install_dir=${CODE_OSS_INSTALL_DIR:-"$HOME/Applications"}
-		bin_dir=${CODE_OSS_BIN_DIR:-"$HOME/.local/bin"}
+		install_dir=${VSKODE_INSTALL_DIR:-${CODE_OSS_INSTALL_DIR:-"$HOME/Applications"}}
+		bin_dir=${VSKODE_BIN_DIR:-${CODE_OSS_BIN_DIR:-"$HOME/.local/bin"}}
 		destination="$install_dir/VSKode.app"
 		target="$destination"
 		executable=VSKode
@@ -248,8 +254,13 @@ main() {
 		fi
 		[ ! -L "$target" ] || fail '설치 대상이 심볼릭 링크입니다. 실제 설치 경로를 지정하세요.'
 		mkdir -p "$install_dir" "$bin_dir"
-		if [ -e "$bin_dir/code-oss" ] && [ ! -L "$bin_dir/code-oss" ]; then fail 'code-oss 명령 위치에 기존 파일이 있어 덮어쓰지 않았습니다.'; fi
-		stage=$(mktemp -d "$install_dir/.code-oss-install.XXXXXX")
+		cli="$destination/Contents/Resources/app/bin/code"
+		legacy_cli="$install_dir/Code - OSS.app/Contents/Resources/app/bin/code"
+		if [ -e "$bin_dir/code" ] || [ -L "$bin_dir/code" ]; then
+			existing_cli=$(readlink "$bin_dir/code" || true)
+			[ "$existing_cli" = "$cli" ] || [ "$existing_cli" = "$legacy_cli" ] || fail 'code 명령이 이미 사용 중입니다. VSKODE_BIN_DIR로 다른 경로를 지정하세요.'
+		fi
+		stage=$(mktemp -d "$install_dir/.vskode-install.XXXXXX")
 		case "$asset" in
 			*.dmg)
 				mount_point="$temporary/mount"
@@ -271,13 +282,15 @@ main() {
 		migrate_profile "$HOME/Library/Application Support"
 		if [ -e "$target" ]; then mv "$target" "$stage/previous.app"; fi
 		mv "$stage/VSKode.app" "$destination"
-		if [ "$(readlink "$bin_dir/code" || true)" = "$install_dir/Code - OSS.app/Contents/Resources/app/bin/code" ]; then
-			ln -sfn "$destination/Contents/Resources/app/bin/code" "$bin_dir/code"
+		# Packaged bundles can have the same reproducible timestamp across releases.
+		touch "$destination"
+		ln -sfn "$cli" "$bin_dir/code"
+		if [ "$(readlink "$bin_dir/code-oss" || true)" = "$legacy_cli" ]; then
+			ln -sfn "$cli" "$bin_dir/code-oss"
 		fi
-		ln -sfn "$destination/Contents/Resources/app/bin/code" "$bin_dir/code-oss"
 		install_finder_service
 		printf '앱 설치 위치: %s\n' "$destination"
-		printf '터미널 명령: %s/code-oss\n' "$bin_dir"
+		printf '터미널 명령: %s/code\n' "$bin_dir"
 	fi
 	printf '설치 완료: VSKode %s\n' "$version"
 }

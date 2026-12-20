@@ -20,10 +20,14 @@ curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh
 
 | 시스템 | 파일 | 설치 결과 |
 | --- | --- | --- |
-| Apple Silicon Mac | `vskode-macos-arm64.dmg` | `~/Applications/VSKode.app`, `~/.local/bin/code-oss` |
-| Fedora x86_64 | `vskode-linux-x86_64.rpm` | `dnf`로 설치, `code-oss` 명령과 앱 메뉴 등록 |
+| Apple Silicon Mac | `vskode-macos-arm64.dmg` | `~/Applications/VSKode.app`, `~/.local/bin/code` |
+| Fedora x86_64 | `vskode-linux-x86_64.rpm` | `dnf`로 설치, `code` 명령과 앱 메뉴 등록 |
 
-macOS 설치 경로는 `CODE_OSS_INSTALL_DIR`, CLI 경로는 `CODE_OSS_BIN_DIR`로 지정할 수 있습니다. 기본 CLI 경로가 `PATH`에 없다면 `~/.local/bin/code-oss`로 실행하거나 해당 디렉터리를 `PATH`에 추가합니다. 업데이트할 앱이 실행 중이면 앱을 종료하고 설치 명령을 다시 실행합니다.
+macOS 설치 경로는 `VSKODE_INSTALL_DIR`, CLI 경로는 `VSKODE_BIN_DIR`로 지정할 수 있습니다. 기본 CLI 경로가 `PATH`에 없다면 `~/.local/bin/code`로 실행하거나 해당 디렉터리를 `PATH`에 추가합니다. 업데이트할 앱이 실행 중이면 앱을 종료하고 설치 명령을 다시 실행합니다.
+
+이전 설치 스크립트의 `CODE_OSS_INSTALL_DIR`과 `CODE_OSS_BIN_DIR`도 인식합니다. macOS에서는 기존 명령 링크를 유지하며, Fedora에서는 배포자가 `Fred-Ko`인 이전 `code-oss` 패키지만 설치 스크립트가 `vskode`로 교체합니다.
+
+터미널에서 `code .`으로 현재 폴더를 엽니다. macOS에서 다른 앱이 설치 대상의 `code` 명령을 이미 사용하면 설치를 중단하므로 `VSKODE_BIN_DIR`로 빈 경로를 지정합니다. Fedora에서는 다른 RPM이 `/usr/bin/code`를 소유하고 있으면 파일 충돌이 발생할 수 있습니다.
 
 macOS 패키지는 로컬 서명만 적용하며 Apple 공증은 적용하지 않습니다. 처음 실행할 때 macOS의 보안 설정에서 실행 허용이 필요할 수 있습니다. Fedora에서는 RPM 설치를 위해 `sudo` 권한을 요청하며, 기존 RPM 설정의 서명 검사 정책을 변경하지 않습니다.
 
@@ -47,7 +51,7 @@ Open Remote SSH 0.6.2에서는 `remote.SSH.serverVersion`의 기본값인 `match
 
 ## 릴리즈 구성과 실패 처리
 
-빌드는 기존 VS Code의 플랫폼별 `vscode-darwin-arm64-min`, `vscode-linux-x64-min` 작업을 사용합니다. Linux 네이티브 모듈은 업스트림의 sysroot·컴파일러 설정으로 빌드합니다. Fedora RPM 정의는 `build/fork/code-oss.spec`에 분리하며, RPM의 자동 의존성 계산을 사용하고 앱에 포함된 라이브러리는 시스템 패키지 의존성에서 제외합니다. 선택적인 Microsoft 네이티브 로그인 브로커의 Ubuntu 전용 바이너리는 RPM 자동 의존성 검사에서 제외합니다. 일반 앱 실행 의존성과 시스템 libcurl 요구는 유지합니다. Fedora 컨테이너에서 RPM 설치와 `code-oss --version` 실행을 확인합니다.
+빌드는 기존 VS Code의 플랫폼별 `vscode-darwin-arm64-min`, `vscode-linux-x64-min` 작업을 사용합니다. Linux 네이티브 모듈은 업스트림의 sysroot·컴파일러 설정으로 빌드합니다. Fedora RPM 정의는 `build/fork/vskode.spec`에 분리하며, RPM의 자동 의존성 계산을 사용하고 앱에 포함된 라이브러리는 시스템 패키지 의존성에서 제외합니다. 선택적인 Microsoft 네이티브 로그인 브로커의 Ubuntu 전용 바이너리는 RPM 자동 의존성 검사에서 제외합니다. 일반 앱 실행 의존성과 시스템 libcurl 요구는 유지합니다. Fedora 컨테이너에서 RPM 설치와 `code --version` 실행을 확인합니다.
 
 두 플랫폼이 모두 성공해야 릴리즈를 공개합니다. 파일 업로드와 체크섬 생성이 끝날 때까지 초안 상태를 유지하며, 이미 공개한 같은 태그의 파일은 재실행으로 덮어쓰지 않습니다. 설치 스크립트와 앱 패키지 두 개, 원격 서버 두 개, 체크섬 파일을 함께 배포합니다. 실행 파일에는 빌드 대상 커밋이 기록됩니다.
 
