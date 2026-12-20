@@ -174,7 +174,7 @@ main() {
 	case "$version" in ''|*[!A-Za-z0-9._-]*) fail '올바른 릴리즈 태그를 지정하세요.' ;; esac
 	command -v curl >/dev/null 2>&1 || fail 'curl이 필요합니다.'
 	case "$(uname -s):$(uname -m)" in
-		Darwin:arm64) platform=macos; asset=vskode-macos-arm64.zip ;;
+		Darwin:arm64) platform=macos; asset=vskode-macos-arm64.dmg ;;
 		Linux:x86_64)
 			platform=fedora; asset=vskode-linux-x86_64.rpm
 			command -v dnf >/dev/null 2>&1 || fail 'Linux에서는 Fedora의 dnf가 필요합니다.' ;;
@@ -195,6 +195,7 @@ main() {
 	stage=
 	target=
 	staging_profile=
+	mount_dir=
 	cleanup() {
 		if [ -n "$staging_profile" ]; then rm -rf "$staging_profile"; fi
 		if [ -n "$stage" ]; then
@@ -203,6 +204,7 @@ main() {
 			fi
 			rm -rf "$stage"
 		fi
+		if [ -n "$mount_dir" ]; then hdiutil detach "$mount_dir" || return 1; fi
 		rm -rf "$temporary"
 	}
 	trap cleanup EXIT
@@ -213,6 +215,10 @@ main() {
 		awk -v name="$1" '$2 == name { print $1 }' "$temporary/SHA256SUMS"
 	}
 	expected=$(checksum_for "$asset")
+	if [ -z "$expected" ] && [ "$platform" = macos ]; then
+		asset=vskode-macos-arm64.zip
+		expected=$(checksum_for "$asset")
+	fi
 	if [ -z "$expected" ]; then
 		# 이름 변경 전 릴리즈도 --version으로 설치할 수 있습니다.
 		asset="code-oss-${asset#vskode-}"
@@ -244,11 +250,22 @@ main() {
 		mkdir -p "$install_dir" "$bin_dir"
 		if [ -e "$bin_dir/code-oss" ] && [ ! -L "$bin_dir/code-oss" ]; then fail 'code-oss 명령 위치에 기존 파일이 있어 덮어쓰지 않았습니다.'; fi
 		stage=$(mktemp -d "$install_dir/.code-oss-install.XXXXXX")
-		ditto -x -k "$temporary/$asset" "$stage"
+		case "$asset" in
+			*.dmg)
+				mount_point="$temporary/mount"
+				mkdir "$mount_point"
+				hdiutil attach "$temporary/$asset" -readonly -nobrowse -mountpoint "$mount_point"
+				mount_dir="$mount_point"
+				ditto "$mount_dir/VSKode.app" "$stage/VSKode.app"
+				hdiutil detach "$mount_dir"
+				mount_dir=
+				;;
+			*.zip) ditto -x -k "$temporary/$asset" "$stage" ;;
+		esac
 		if [ ! -d "$stage/VSKode.app" ] && [ -d "$stage/Code - OSS.app" ]; then
 			mv "$stage/Code - OSS.app" "$stage/VSKode.app"
 		fi
-		[ -f "$stage/VSKode.app/Contents/Info.plist" ] || fail '압축 파일에 VSKode.app이 없습니다.'
+		[ -f "$stage/VSKode.app/Contents/Info.plist" ] || fail '설치 파일에 VSKode.app이 없습니다.'
 		codesign --verify --deep --strict "$stage/VSKode.app"
 		confirm_app_exit
 		migrate_profile "$HOME/Library/Application Support"

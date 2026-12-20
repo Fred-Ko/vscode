@@ -10,7 +10,7 @@
 curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh | sh
 ```
 
-[최신 릴리즈 다운로드](https://github.com/Fred-Ko/vscode/releases/latest) · macOS ARM64용 ZIP · Fedora x86_64용 RPM
+[최신 릴리즈 다운로드](https://github.com/Fred-Ko/vscode/releases/latest) · macOS ARM64용 DMG · Fedora x86_64용 RPM
 
 ## 터미널
 

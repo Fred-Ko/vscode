@@ -20,8 +20,8 @@ curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh
 
 | 시스템 | 파일 | 설치 결과 |
 | --- | --- | --- |
-| Apple Silicon Mac | `code-oss-macos-arm64.zip` | `~/Applications/Code - OSS.app`, `~/.local/bin/code-oss` |
-| Fedora x86_64 | `code-oss-linux-x86_64.rpm` | `dnf`로 설치, `code-oss` 명령과 앱 메뉴 등록 |
+| Apple Silicon Mac | `vskode-macos-arm64.dmg` | `~/Applications/VSKode.app`, `~/.local/bin/code-oss` |
+| Fedora x86_64 | `vskode-linux-x86_64.rpm` | `dnf`로 설치, `code-oss` 명령과 앱 메뉴 등록 |
 
 macOS 설치 경로는 `CODE_OSS_INSTALL_DIR`, CLI 경로는 `CODE_OSS_BIN_DIR`로 지정할 수 있습니다. 기본 CLI 경로가 `PATH`에 없다면 `~/.local/bin/code-oss`로 실행하거나 해당 디렉터리를 `PATH`에 추가합니다. 업데이트할 앱이 실행 중이면 앱을 종료하고 설치 명령을 다시 실행합니다.
 
@@ -29,10 +29,10 @@ macOS 패키지는 로컬 서명만 적용하며 Apple 공증은 적용하지 �
 
 ## 파일을 직접 받아 설치
 
-Mac에서는 ZIP을 풀고 앱을 Applications 폴더로 옮깁니다. Fedora에서는 RPM을 받은 폴더에서 다음 명령으로 설치합니다.
+Mac에서는 DMG를 열고 VSKode.app을 Applications 폴더로 옮깁니다. Fedora에서는 RPM을 받은 폴더에서 다음 명령으로 설치합니다.
 
 ```sh
-sudo dnf install ./code-oss-linux-x86_64.rpm
+sudo dnf install ./vskode-linux-x86_64.rpm
 ```
 
 Linux에서는 `sha256sum --check SHA256SUMS`, macOS에서는 `shasum -a 256 --check SHA256SUMS`로 파일을 검증할 수 있습니다. 수동 검증 시에는 체크섬 목록에 있는 파일을 같은 폴더에 모두 내려받습니다.
@@ -43,6 +43,6 @@ Linux에서는 `sha256sum --check SHA256SUMS`, macOS에서는 `shasum -a 256 --c
 
 두 플랫폼이 모두 성공해야 릴리즈를 공개합니다. 파일 업로드와 체크섬 생성이 끝날 때까지 초안 상태를 유지하며, 이미 공개한 같은 태그의 파일은 재실행으로 덮어쓰지 않습니다. 설치 스크립트와 두 패키지, 체크섬 파일을 함께 배포합니다. 실행 파일에는 빌드 대상 커밋이 기록됩니다.
 
-macOS 네이티브 ARM64 러너는 [GitHub 러너 문서](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)에 따라 `macos-15`를 사용합니다. Linux 빌드는 `ubuntu-24.04` x86_64 러너에서 수행하고 Fedora에서 설치를 검증합니다. Windows, Intel Mac과 Linux ARM64 빌드는 생성하지 않습니다.
+macOS 앱은 `macos-15-intel`에서 ARM64로 교차 빌드하고 서명과 DMG 무결성을 검사합니다. Linux 빌드는 `ubuntu-24.04` x86_64 러너에서 수행하고 Fedora에서 설치를 검증합니다. Windows, Intel Mac과 Linux ARM64 빌드는 생성하지 않습니다.
 
 개별 사용자 프로필의 단축키 설정은 릴리즈에 포함하지 않습니다. 앱에 기본 등록된 터미널 확대·복원과 균등화 명령은 포함됩니다.

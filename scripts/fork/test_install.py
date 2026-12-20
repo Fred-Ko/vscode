@@ -37,7 +37,7 @@ class InstallTest(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.root), XDG_CONFIG_HOME=str(self.root / '.config'), PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
                         FIXTURE_ROOT=str(self.root), CODE_OSS_INSTALL_DIR=str(self.install_dir),
                         CODE_OSS_BIN_DIR=str(self.command_dir), TEST_SYSTEM='Linux', TEST_ARCH='x86_64')
-        for name in ['vskode-macos-arm64.zip', 'vskode-linux-x86_64.rpm']:
+        for name in ['vskode-macos-arm64.dmg', 'vskode-linux-x86_64.rpm']:
             (self.payload / name).write_bytes('다운로드한 릴리즈 파일'.encode())
         self.checksums()
         self.mock('curl', '''import os, pathlib, sys
@@ -71,9 +71,20 @@ if os.environ.get('FAIL_QUIT'):sys.exit(1)
 r=pathlib.Path(os.environ['FIXTURE_ROOT'])
 with (r/'commands.log').open('a') as f:f.write('dnf '+' '.join(sys.argv[1:])+'\\n')
 ''')
-        self.mock('ditto', '''import os,pathlib,shutil,sys
-r=pathlib.Path(os.environ['FIXTURE_ROOT']);shutil.copytree(r/'payload/VSKode.app',pathlib.Path(sys.argv[-1])/'VSKode.app')
-''')
+        self.mock('hdiutil', """import os,pathlib,sys
+r=pathlib.Path(os.environ['FIXTURE_ROOT']);args=sys.argv[1:]
+with (r/'commands.log').open('a') as f:f.write(args[0]+' DMG\\n')
+if args[0]=='attach':
+    mount=pathlib.Path(args[args.index('-mountpoint')+1])
+    (mount/'VSKode.app').symlink_to(r/'payload/VSKode.app')
+""")
+        self.mock('ditto', """import os,pathlib,shutil,sys
+r=pathlib.Path(os.environ['FIXTURE_ROOT']);args=sys.argv[1:]
+if args[:2]==['-x','-k']:
+    shutil.copytree(r/'payload/VSKode.app',pathlib.Path(args[-1])/'VSKode.app')
+else:
+    shutil.copytree(args[0],args[1])
+""")
         self.mock('codesign', "import os,sys\nsys.exit(1 if os.environ.get('INVALID_SIGNATURE') else 0)\n")
         self.mock('mv', '''import os,sys,shutil,pathlib
 source,dest=map(pathlib.Path,sys.argv[1:])
@@ -88,7 +99,7 @@ shutil.move(str(source),str(dest))
 
     def checksums(self, corrupt=False):
         entries = []
-        for name in ['vskode-macos-arm64.zip', 'vskode-linux-x86_64.rpm']:
+        for name in ['vskode-macos-arm64.dmg', 'vskode-linux-x86_64.rpm']:
             digest = '0' * 64 if corrupt else hashlib.sha256((self.payload / name).read_bytes()).hexdigest()
             entries.append(f'{digest}  {name}\n')
         (self.payload / 'SHA256SUMS').write_text(''.join(entries))
@@ -173,6 +184,30 @@ shutil.move(str(source),str(dest))
         result = self.run_installer('--version', TAG)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('/code-oss-linux-x86_64.rpm', self.log.read_text())
+
+    def test_macos_installs_dmg_and_detaches_it(self):
+        self.env.update(TEST_SYSTEM='Darwin', TEST_ARCH='arm64')
+        result = self.run_installer('--version', TAG)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self.log.read_text()
+        self.assertIn('/vskode-macos-arm64.dmg', log)
+        self.assertIn('attach DMG\n', log)
+        self.assertIn('detach DMG\n', log)
+        self.assertTrue((self.install_dir / 'VSKode.app/Contents/Info.plist').is_file())
+
+    def test_macos_installs_older_zip_releases(self):
+        self.env.update(TEST_SYSTEM='Darwin', TEST_ARCH='arm64')
+        for asset in ['vskode-macos-arm64.zip', 'code-oss-macos-arm64.zip']:
+            with self.subTest(asset=asset):
+                dmg = 'vskode-macos-arm64.dmg'
+                (self.payload / asset).write_bytes((self.payload / dmg).read_bytes())
+                self.checksums()
+                sums = self.payload / 'SHA256SUMS'
+                sums.write_text(sums.read_text().replace(dmg, asset))
+                result = self.run_installer('--version', TAG)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('/'+asset, self.log.read_text())
+        self.assertNotIn('attach DMG', self.log.read_text())
 
     def test_checksum_mismatch_never_installs(self):
         self.checksums(corrupt=True)
