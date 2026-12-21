@@ -260,6 +260,8 @@ export enum TerminalIpcChannels {
 export interface ITerminalAgentProcess {
 	readonly provider: 'codex' | 'claude';
 	readonly pid: number;
+	/** Explicit launch argument only. This may differ from the active session and always needs confirmation. */
+	readonly resumeTarget?: { readonly sessionId: string; readonly cwd: string };
 }
 
 export interface ITerminalAgentSession extends ITerminalAgentProcess {
@@ -269,6 +271,7 @@ export interface ITerminalAgentSession extends ITerminalAgentProcess {
 
 export const enum ProcessPropertyType {
 	AgentSession = 'agentSession',
+	AgentSessionForFork = 'agentSessionForFork',
 	Cwd = 'cwd',
 	InitialCwd = 'initialCwd',
 	FixedDimensions = 'fixedDimensions',
@@ -289,6 +292,7 @@ export interface IProcessProperty<T extends ProcessPropertyType = ProcessPropert
 
 export interface IProcessPropertyMap {
 	[ProcessPropertyType.AgentSession]?: ITerminalAgentSession | ITerminalAgentProcess;
+	[ProcessPropertyType.AgentSessionForFork]?: ITerminalAgentSession | ITerminalAgentProcess;
 	[ProcessPropertyType.Cwd]: string;
 	[ProcessPropertyType.InitialCwd]: string;
 	[ProcessPropertyType.FixedDimensions]: IFixedTerminalDimensions;

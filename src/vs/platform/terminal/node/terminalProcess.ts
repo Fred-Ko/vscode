@@ -522,7 +522,8 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 	async refreshProperty<T extends ProcessPropertyType>(type: T): Promise<IProcessPropertyMap[T]> {
 		switch (type) {
 			case ProcessPropertyType.AgentSession:
-				return await this._agentSessions?.current() as IProcessPropertyMap[T];
+			case ProcessPropertyType.AgentSessionForFork:
+				return await this._agentSessions?.current(type === ProcessPropertyType.AgentSessionForFork) as IProcessPropertyMap[T];
 			case ProcessPropertyType.Cwd: {
 				const newCwd = await this.getCwd();
 				if (newCwd !== this._properties.cwd) {

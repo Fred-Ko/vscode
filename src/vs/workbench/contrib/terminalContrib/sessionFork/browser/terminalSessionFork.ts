@@ -29,17 +29,6 @@ export function isNewSession(source: ITerminalAgentSession, child: ITerminalAgen
 		child.sessionId.toLowerCase() !== source.sessionId.toLowerCase() && child.pid !== source.pid;
 }
 
-/** A second Codex client may be waiting on a writer lock and will have no SessionStart yet.
- * Only offer the explicit launch target for confirmation; never infer an ID from output or timestamps.
- */
-export function requestedSession(agent: ITerminalAgentProcess, command: string | undefined): string | undefined {
-	const pattern = agent.provider === 'codex'
-		? /^(?:codex|cdx)(?:\s+--no-daemon)?\s+resume\s+(\S+)$/
-		: /^claude\s+(?:--resume|-r)\s+(\S+)$/;
-	const requested = pattern.exec(command?.trim() ?? '')?.[1];
-	return requested && isUUID(requested) ? requested : undefined;
-}
-
 /** runCommand(..., true) may send Ctrl+C when detection times out, terminating a shell that is still starting.
  * Wait for the PTY, let the shell integration stage a bracketed paste, then submit it without resetting input.
  */

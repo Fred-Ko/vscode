@@ -11,6 +11,7 @@ import { basename, isAbsolute, join } from 'path';
 import { promisify } from 'util';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 import { isUUID } from '../../../base/common/uuid.js';
+import { requestedSession } from '../common/agentResume.js';
 import type { ITerminalAgentProcess, ITerminalAgentSession } from '../common/terminal.js';
 
 const execute = promisify(execFile);
@@ -27,7 +28,7 @@ interface ProcessInfo {
 
 type Registration = ITerminalAgentSession & { started: string };
 
-/** Do not collect argv: prompts and credentials can be command-line arguments. */
+/** The process tree must not include arguments or environment variables. */
 async function processes(): Promise<Map<number, ProcessInfo>> {
 	const result = new Map<number, ProcessInfo>();
 	const { stdout } = await execute('/bin/ps', ['-xww', '-o', 'pid=,ppid=,pgid=,tpgid=,tty=,lstart=,comm='], {
@@ -67,7 +68,7 @@ export function foregroundAgent(table: ReadonlyMap<number, ProcessInfo>, shellPi
 }
 
 /** Codex can defer SessionStart until the first prompt. Only accept files held by this exact CLI. */
-async function codexFiles(pid: number): Promise<{ sessionId: string; cwd: string } | undefined> {
+async function codexFiles(pid: number): Promise<{ sessionId?: string; cwd: string } | undefined> {
 	let files: string[];
 	let cwd: string | undefined;
 	if (process.platform === 'darwin') {
@@ -86,7 +87,18 @@ async function codexFiles(pid: number): Promise<{ sessionId: string; cwd: string
 			ids.add(id);
 		}
 	}
-	return cwd && ids.size === 1 ? { sessionId: [...ids][0], cwd } : undefined;
+	return cwd ? { sessionId: ids.size === 1 ? [...ids][0] : undefined, cwd } : undefined;
+}
+
+/** Only when a user requests a fork and the foreground Codex has no live binding.
+ * Powerlevel10k can omit command detection, and a locked resume has no SessionStart.
+ * Inspect just this process, never log its arguments or send them to the renderer.
+ */
+async function explicitResume(pid: number): Promise<string | undefined> {
+	const { stdout } = await execute('/bin/ps', ['-ww', '-p', String(pid), '-o', 'command='], {
+		env: { LC_ALL: 'C' }, maxBuffer: 2048, timeout: 1500
+	});
+	return requestedSession({ provider: 'codex', pid }, stdout);
 }
 
 interface HookMessage {
@@ -200,7 +212,7 @@ export class TerminalAgentSessions implements IDisposable {
 		}
 	}
 
-	async current(): Promise<ITerminalAgentSession | ITerminalAgentProcess | undefined> {
+	async current(includeResumeTarget = false): Promise<ITerminalAgentSession | ITerminalAgentProcess | undefined> {
 		const pid = this.shellPid();
 		if (!pid) {
 			return undefined;
@@ -215,8 +227,14 @@ export class TerminalAgentSessions implements IDisposable {
 		const record = this.sessions.get(agent.pid);
 		if (agent.name === 'codex') {
 			const held = await codexFiles(agent.pid).catch(() => undefined);
-			if (held) {
-				return { provider: 'codex', pid: agent.pid, ...held, cwd: held.sessionId === record?.sessionId ? record.cwd : held.cwd };
+			if (held?.sessionId) {
+				return { provider: 'codex', pid: agent.pid, sessionId: held.sessionId, cwd: held.sessionId === record?.sessionId ? record.cwd : held.cwd };
+			}
+			if (includeResumeTarget && held && !record) {
+				const id = await explicitResume(agent.pid).catch(() => undefined);
+				if (id) {
+					return { provider: 'codex', pid: agent.pid, resumeTarget: { sessionId: id, cwd: held.cwd } };
+				}
 			}
 		}
 		if (record?.provider === agent.name) {

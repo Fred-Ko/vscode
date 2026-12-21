@@ -9,8 +9,9 @@ import { parse } from '../../../../../../base/common/json.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { FileOperationError, FileOperationResult, type IFileService } from '../../../../../../platform/files/common/files.js';
+import { requestedSession } from '../../../../../../platform/terminal/common/agentResume.js';
 import { editSessionHook, manageSessionHook, sessionStartCommand } from '../../browser/agentSessionHooks.js';
-import { getSessionForkCommand, isNewSession, launchSessionFork, requestedSession, sameSession } from '../../browser/terminalSessionFork.js';
+import { getSessionForkCommand, isNewSession, launchSessionFork, sameSession } from '../../browser/terminalSessionFork.js';
 
 suite('Terminal Agent Session', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -144,9 +145,14 @@ suite('Terminal Agent Session', () => {
 	});
 
 	test('only offers explicit resume UUIDs from the matching CLI for manual confirmation', () => {
-		assert.strictEqual(requestedSession(session, 'codex resume ' + id), id);
+		for (const command of ['codex resume ', 'cdx resume ', 'codex --yolo resume ', '/opt/bin/codex --no-daemon --yolo resume ']) {
+			assert.strictEqual(requestedSession(session, command + id), id);
+		}
+		const pending = { provider: session.provider, pid: 712, resumeTarget: { sessionId: id, cwd: session.cwd } };
+		assert.strictEqual(getSessionForkCommand(pending), undefined);
+		assert.ok(!isNewSession(session, pending));
 		assert.strictEqual(requestedSession({ ...session, provider: 'claude' }, 'claude -r ' + id), id);
-		for (const line of ['codex resume --last', 'claude -r ' + id, 'codex resume ' + id + ' | cat', 'echo ' + id, 'codex fork ' + id, undefined]) {
+		for (const line of ['codex resume --last', 'codex --remote x resume ' + id, 'codex --yolo resume ' + id + ' prompt', 'codex --yolo\nresume ' + id, 'claude -r ' + id, 'codex resume ' + id + ' | cat', 'echo ' + id, 'codex fork ' + id, undefined]) {
 			assert.strictEqual(requestedSession(session, line), undefined);
 		}
 	});

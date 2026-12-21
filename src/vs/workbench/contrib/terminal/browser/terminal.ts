@@ -1361,7 +1361,7 @@ export interface ITerminalInstance extends IBaseTerminalInstance {
 	getCwdResource(): Promise<URI | undefined>;
 
 	/** Resolve the foreground CLI in the PTY host, even after reconnecting a persistent terminal. */
-	getAgentSession(): Promise<ITerminalAgentSession | ITerminalAgentProcess | undefined>;
+	getAgentSession(includeResumeTarget?: boolean): Promise<ITerminalAgentSession | ITerminalAgentProcess | undefined>;
 
 	/**
 	 * Sets the title of the terminal to the provided string. If no title is provided, it will reset

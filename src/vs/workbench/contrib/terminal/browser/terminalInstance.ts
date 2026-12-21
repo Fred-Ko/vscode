@@ -2443,8 +2443,8 @@ export class TerminalInstance extends Disposable implements ITerminalInstance {
 		return this._processManager.initialCwd;
 	}
 
-	getAgentSession(): Promise<IProcessPropertyMap[ProcessPropertyType.AgentSession]> {
-		return this._refreshProperty(ProcessPropertyType.AgentSession);
+	getAgentSession(includeResumeTarget = false): Promise<IProcessPropertyMap[ProcessPropertyType.AgentSession]> {
+		return this._refreshProperty(includeResumeTarget ? ProcessPropertyType.AgentSessionForFork : ProcessPropertyType.AgentSession);
 	}
 
 	async getCwdResource(): Promise<URI | undefined> {
