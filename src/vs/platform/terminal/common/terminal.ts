@@ -257,7 +257,18 @@ export enum TerminalIpcChannels {
 	Heartbeat = 'heartbeat'
 }
 
+export interface ITerminalAgentProcess {
+	readonly provider: 'codex' | 'claude';
+	readonly pid: number;
+}
+
+export interface ITerminalAgentSession extends ITerminalAgentProcess {
+	readonly sessionId: string;
+	readonly cwd: string;
+}
+
 export const enum ProcessPropertyType {
+	AgentSession = 'agentSession',
 	Cwd = 'cwd',
 	InitialCwd = 'initialCwd',
 	FixedDimensions = 'fixedDimensions',
@@ -277,6 +288,7 @@ export interface IProcessProperty<T extends ProcessPropertyType = ProcessPropert
 }
 
 export interface IProcessPropertyMap {
+	[ProcessPropertyType.AgentSession]?: ITerminalAgentSession | ITerminalAgentProcess;
 	[ProcessPropertyType.Cwd]: string;
 	[ProcessPropertyType.InitialCwd]: string;
 	[ProcessPropertyType.FixedDimensions]: IFixedTerminalDimensions;

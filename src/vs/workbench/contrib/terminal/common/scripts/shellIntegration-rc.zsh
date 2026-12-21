@@ -339,3 +339,26 @@ add-zsh-hook preexec __vsc_preexec
 if [[ $options[login] = off && $USER_ZDOTDIR != $VSCODE_ZDOTDIR ]]; then
 	ZDOTDIR=$USER_ZDOTDIR
 fi
+
+# The Codex shared server inherits the first terminal's environment. Keep interactive
+# sessions local to this PTY only after the user has installed the VSKode hook.
+if [[ -n "${VSKODE_TERMINAL_ID:-}" && -r "${CODEX_HOME:-$HOME/.codex}/hooks.json" ]] &&
+	(( ! $+functions[codex] && ! $+aliases[codex] )) &&
+	command grep -Fq 'vskode-session-start-codex-v1' "${CODEX_HOME:-$HOME/.codex}/hooks.json"; then
+	function codex() {
+		case "${1:-}" in
+			agents|app|app-server|archive|completion|debug|delete|doctor|exec|exec-server|features|help|install|login|logout|mcp|migrate-nfs-db|migrate-rollouts|plugin|queue|remote-control|review|sandbox|unarchive|update) command codex "$@"; return ;;
+		esac
+		local arg
+		for arg in "$@"; do
+			case "$arg" in
+				--no-daemon|--remote|--remote=*|--cloud|--help|-h|--version|-V|agents) command codex "$@"; return ;;
+			esac
+		done
+		if [[ -t 0 && -t 1 ]] && command codex --help 2>/dev/null | command grep -q -- '--no-daemon'; then
+			command codex --no-daemon "$@"
+		else
+			command codex "$@"
+		fi
+	}
+fi

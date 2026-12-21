@@ -3,36 +3,38 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-const sessionId = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
-const codexStatus = new RegExp(`^\\s*(?:GPT|o[1-9])[^·\\n]*?\\s+·\\s+${sessionId}(?=\\s+·|\\s*$)`, 'gi');
-const claudeStatus = new RegExp(`(?:^|\\s)sid:${sessionId}(?=\\s|$)`, 'gi');
+import { isUUID } from '../../../../../base/common/uuid.js';
+import type { ITerminalAgentProcess, ITerminalAgentSession } from '../../../../../platform/terminal/common/terminal.js';
 
-export function getSessionForkCommand(commandLine: string | undefined, statusLines: readonly string[]): string | undefined {
-	const executable = commandLine?.trim().split(/\s/, 1)[0].split(/[\\/]/).at(-1);
-	// Restored terminals and shell aliases may not expose the CLI executable.
-	const codexFooter = statusLines.some((line, index) =>
-		/^\s*GPT[^·]*·/.test(line) && /for agents.*for shortcuts/i.test(statusLines[index + 1] ?? ''));
-	const claudeFooter = statusLines.some((line, index) =>
-		/^\s*ctx:\s*\d.*\ssid:/i.test(line) &&
-		(/\[(?:Opus|Sonnet|Haiku)\b[^\]]*\]\s*$/i.test(statusLines[index - 1] ?? '') ||
-			/shift\+tab to cycle/i.test(statusLines[index + 1] ?? '')));
-	const isCodex = executable === 'codex' || executable === 'cdx' || codexFooter;
-	const isClaude = executable === 'claude' || claudeFooter;
-	if (isCodex === isClaude) {
+/** Only insert a checked, literal UUID into a new terminal. Older remote servers can return a shell type. */
+export function getSessionForkCommand(session: ITerminalAgentSession | ITerminalAgentProcess | undefined): string | undefined {
+	if (!session || typeof session !== 'object' || !('sessionId' in session) || typeof session.sessionId !== 'string' || !isUUID(session.sessionId) ||
+		!Number.isSafeInteger(session.pid) || session.pid <= 1 || typeof session.cwd !== 'string' || !session.cwd.startsWith('/') || /[\0\r\n]/.test(session.cwd)) {
 		return undefined;
 	}
-
-	const pattern = isCodex ? codexStatus : claudeStatus;
-	const ids = new Set<string>();
-	for (const line of statusLines) {
-		for (const match of line.matchAll(pattern)) {
-			ids.add(match[1].toLowerCase());
-		}
+	switch (session.provider) {
+		case 'codex': return `codex --no-daemon fork ${session.sessionId}`;
+		case 'claude': return `claude --resume ${session.sessionId} --fork-session`;
+		default: return undefined;
 	}
-	if (ids.size !== 1) {
-		return undefined;
-	}
+}
 
-	const [id] = ids;
-	return isCodex ? `codex fork ${id}` : `claude --resume ${id} --fork-session`;
+export function sameSession(a: ITerminalAgentSession, b: ITerminalAgentSession | undefined): boolean {
+	return !!b && a.pid === b.pid && a.provider === b.provider && a.sessionId === b.sessionId && a.cwd === b.cwd;
+}
+
+export function isNewSession(source: ITerminalAgentSession, child: ITerminalAgentSession | ITerminalAgentProcess | undefined): boolean {
+	return !!child && !!getSessionForkCommand(child) && 'sessionId' in child && child.provider === source.provider &&
+		child.sessionId.toLowerCase() !== source.sessionId.toLowerCase() && child.pid !== source.pid;
+}
+
+/** A second Codex client may be waiting on a writer lock and will have no SessionStart yet.
+ * Only offer the explicit launch target for confirmation; never infer an ID from output or timestamps.
+ */
+export function requestedSession(agent: ITerminalAgentProcess, command: string | undefined): string | undefined {
+	const pattern = agent.provider === 'codex'
+		? /^(?:codex|cdx)(?:\s+--no-daemon)?\s+resume\s+(\S+)$/
+		: /^claude\s+(?:--resume|-r)\s+(\S+)$/;
+	const requested = pattern.exec(command?.trim() ?? '')?.[1];
+	return requested && isUUID(requested) ? requested : undefined;
 }

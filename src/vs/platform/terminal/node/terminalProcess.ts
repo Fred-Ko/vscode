@@ -17,6 +17,7 @@ import { localize } from '../../../nls.js';
 import { ILogService, LogLevel } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
 import { FlowControlConstants, IShellLaunchConfig, ITerminalChildProcess, ITerminalLaunchError, IProcessProperty, IProcessPropertyMap, ProcessPropertyType, TerminalShellType, IProcessReadyEvent, ITerminalProcessOptions, PosixShellType, IProcessReadyWindowsPty, GeneralShellType, ITerminalLaunchResult } from '../common/terminal.js';
+import { TerminalAgentSessions } from './terminalAgentSessions.js';
 import { ChildProcessMonitor } from './childProcessMonitor.js';
 import { getShellIntegrationInjection, IShellIntegrationConfigInjection, sanitizeEnvForLogging } from './terminalEnvironment.js';
 import { WindowsShellHelper } from './windowsShellHelper.js';
@@ -105,6 +106,7 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 	private _exitMessage: string | undefined;
 	private _closeTimeout: Timeout | undefined;
 	private _ptyProcess: IPty | undefined;
+	private _agentSessions: TerminalAgentSessions | undefined;
 	private _parentWindow: VSBuffer | undefined;
 	private _currentTitle: string = '';
 	private _processStartupComplete: Promise<void> | undefined;
@@ -319,6 +321,10 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 		}
 		const sanitizedOptions = { ...options, env: sanitizeEnvForLogging(options.env as IProcessEnvironment | undefined) };
 		this._logService.trace('node-pty.IPty#spawn', shellLaunchConfig.executable, args, sanitizedOptions);
+		if ((isMacintosh || isLinux) && options.env && !shellLaunchConfig.strictEnv && !shellLaunchConfig.isFeatureTerminal) {
+			this._agentSessions = this._register(new TerminalAgentSessions(() => this._ptyProcess?.pid));
+			this._agentSessions.attach(options.env);
+		}
 		const ptyProcess = spawn(shellLaunchConfig.executable!, args, options);
 		this._ptyProcess = ptyProcess;
 		// node-pty only launches the shell after spawn() returns, so this is sent before it starts
@@ -515,6 +521,8 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 
 	async refreshProperty<T extends ProcessPropertyType>(type: T): Promise<IProcessPropertyMap[T]> {
 		switch (type) {
+			case ProcessPropertyType.AgentSession:
+				return await this._agentSessions?.current() as IProcessPropertyMap[T];
 			case ProcessPropertyType.Cwd: {
 				const newCwd = await this.getCwd();
 				if (newCwd !== this._properties.cwd) {

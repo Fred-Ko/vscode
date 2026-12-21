@@ -3,18 +3,138 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { timeout } from '../../../../../base/common/async.js';
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
+import { Schemas } from '../../../../../base/common/network.js';
+import { OperatingSystem } from '../../../../../base/common/platform.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IFileService } from '../../../../../platform/files/common/files.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { TerminalCapability } from '../../../../../platform/terminal/common/capabilities/capabilities.js';
-import { TerminalLocation } from '../../../../../platform/terminal/common/terminal.js';
+import { type ITerminalAgentSession, TerminalLocation } from '../../../../../platform/terminal/common/terminal.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../common/views.js';
+import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { IWorkbenchLayoutService, isHorizontal } from '../../../../services/layout/browser/layoutService.js';
-import { registerActiveInstanceAction } from '../../../terminal/browser/terminalActions.js';
+import { IPathService } from '../../../../services/path/common/pathService.js';
+import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
+import type { ITerminalInstance } from '../../../terminal/browser/terminal.js';
+import { registerActiveInstanceAction, registerTerminalAction } from '../../../terminal/browser/terminalActions.js';
 import { TERMINAL_VIEW_ID, TerminalCommandId } from '../../../terminal/common/terminal.js';
 import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey.js';
-import { getSessionForkCommand } from './terminalSessionFork.js';
+import { agentNames, manageSessionHook } from './agentSessionHooks.js';
+import { getSessionForkCommand, isNewSession, requestedSession, sameSession } from './terminalSessionFork.js';
+
+const category = localize2('agentSessionCategory', "Agent Session");
+for (const [action, id, title] of [
+	['install', 'workbench.action.terminal.installAgentSessionHooks', localize2('installAgentHooks', "Install Hooks")],
+	['uninstall', 'workbench.action.terminal.uninstallAgentSessionHooks', localize2('uninstallAgentHooks', "Uninstall Hooks")],
+	['status', 'workbench.action.terminal.checkAgentSessionHooks', localize2('checkAgentHooks', "Check Hooks Status")],
+] as const) {
+	registerTerminalAction({
+		id, category, title,
+		run: async (services, accessor) => {
+			const files = accessor.get(IFileService);
+			const quickInput = accessor.get(IQuickInputService);
+			const notifications = accessor.get(INotificationService);
+			const paths = accessor.get(IPathService);
+			const workingCopies = accessor.get(IWorkingCopyService);
+			const active = services.service.activeInstance;
+			const authority = active ? active.remoteAuthority : accessor.get(IWorkbenchEnvironmentService).remoteAuthority;
+			const home = authority ? await paths.userHome() : paths.userHome({ preferLocal: true });
+			if ((authority && home.authority !== authority) || await paths.getOperatingSystem(home) === OperatingSystem.Windows) {
+				notifications.warn(localize('agentHooksUnsupported', "macOS 또는 Linux 터미널에서 실행하세요. SSH 연결 상태도 확인하세요."));
+				return;
+			}
+			const backend = await services.instanceService.getBackend(authority);
+			const env = await (authority ? backend?.getEnvironment() : backend?.getShellEnvironment());
+			const folder = (custom: string | undefined, fallback: string) => custom?.startsWith('/') ? home.with({ path: custom }) : URI.joinPath(home, fallback);
+			const resources = {
+				codex: URI.joinPath(folder(env?.CODEX_HOME, '.codex'), 'hooks.json'),
+				claude: URI.joinPath(folder(env?.CLAUDE_CONFIG_DIR, '.claude'), 'settings.json')
+			};
+			const options = (['codex', 'claude'] as const).map(provider => ({
+				provider, label: agentNames[provider], description: resources[provider].path,
+				detail: provider === 'codex' && action === 'install' ? localize('codexDetail', "SessionStart · Use --no-daemon in VSKode interactive shells. Review the hook in /hooks.") : 'SessionStart'
+			}));
+			const selected = action === 'status' ? options : await quickInput.pick(options, {
+				title: localize('hookPicker', "{0} · {1}", title.value, authority ?? localize('localHost', "Local")),
+				placeHolder: localize('hookTargets', "Select one or more agents"), canPickMany: true, ignoreFocusLost: true
+			});
+			if (!selected?.length) {
+				return;
+			}
+			const details: string[] = [];
+			let failed = false;
+			for (const { provider } of selected) {
+				const resource = resources[provider];
+				try {
+					if (action !== 'status' && workingCopies.isDirty(resource)) {
+						throw new Error(localize('dirtyAgentHooks', "설정 파일에 저장하지 않은 변경이 있습니다."));
+					}
+					const result = await manageSessionHook(files, resource, provider, action);
+					const status = result.disabled ? localize('agentHooksDisabled', "모든 훅이 비활성화되어 있습니다.") :
+						result.installed ? localize('agentHooksInstalled', "등록됨") : localize('agentHooksAbsent', "미등록");
+					details.push(`${agentNames[provider]} · ${status}`);
+				} catch (error) {
+					failed = true;
+					details.push(`${agentNames[provider]} · ${error.message}`);
+				}
+			}
+			if (action === 'status' && active) {
+				const session = await active.getAgentSession().catch(() => undefined);
+				details.push(session && getSessionForkCommand(session) ?
+					localize('agentConnected', "현재 터미널에서 {0} 세션을 확인했습니다.", agentNames[session.provider]) :
+					localize('agentDisconnected', "현재 터미널에 연결된 세션이 없습니다."));
+			}
+			if (action !== 'status') {
+				details.push(localize('newAgentTerminal', "새 터미널에서 적용됩니다."));
+			}
+			if (action === 'install' && selected.some(item => item.provider === 'codex')) {
+				details.push(localize('agentHookTrust', "Codex에서 /hooks를 열어 새 훅을 검토하고 승인하세요."));
+			}
+			if (failed) {
+				notifications.warn(details.join('\n'));
+			} else {
+				notifications.info(details.join('\n'));
+			}
+		}
+	});
+}
+
+async function lookup(source: ITerminalInstance): Promise<{ session: ITerminalAgentSession; needsConfirmation: boolean } | undefined> {
+	const agent = await source.getAgentSession();
+	if (!agent || typeof agent !== 'object') {
+		return undefined;
+	}
+	if ('sessionId' in agent) {
+		return { session: agent, needsConfirmation: false };
+	}
+	const sessionId = requestedSession(agent, source.capabilities.get(TerminalCapability.CommandDetection)?.executingCommand);
+	const cwd = sessionId && await source.getCwdResource();
+	return sessionId && cwd ? { session: { ...agent, sessionId, cwd: cwd.path }, needsConfirmation: true } : undefined;
+}
+
+const pending = new Set<ITerminalInstance>();
+
+/** Only check during a user-requested fork. The CLI may display a trust prompt before starting. */
+async function verifyFork(split: ITerminalInstance, source: ITerminalAgentSession, notifications: INotificationService): Promise<void> {
+	for (const delay of [350, 800, 1500, 3000, 5000]) {
+		await timeout(delay);
+		if (split.isDisposed) {
+			return;
+		}
+		const current = await split.getAgentSession();
+		if (isNewSession(source, current)) {
+			notifications.info(localize('agentForkComplete', "{0} 대화를 새 세션으로 복제했습니다.", agentNames[source.provider]));
+			return;
+		}
+	}
+	notifications.warn(localize('forkUnverified', "새 세션을 확인하지 못했습니다. 오른쪽 터미널의 승인 요청이나 오류를 확인하세요."));
+}
 
 registerActiveInstanceAction({
 	id: TerminalCommandId.ForkAgentSession,
@@ -26,56 +146,50 @@ registerActiveInstanceAction({
 	},
 	run: async (source, services, accessor) => {
 		const notifications = accessor.get(INotificationService);
+		const dialogs = accessor.get(IDialogService);
 		const layout = accessor.get(IWorkbenchLayoutService);
 		const views = accessor.get(IViewDescriptorService);
-		const detection = source.capabilities.get(TerminalCapability.CommandDetection);
-		const buffer = source.xterm?.raw.buffer.active;
-		const marker = detection?.currentCommand?.commandExecutedMarker;
-		const commandStart = marker?.line;
-		const commandLine = detection?.executingCommand;
-		const readCommand = () => {
-			if (!buffer || buffer.viewportY !== buffer.baseY || !source.xterm) {
-				return undefined;
-			}
-			const end = buffer.viewportY + source.xterm.raw.rows;
-			const start = Math.max(buffer.viewportY, end - 10, buffer.type === 'alternate' ? 0 : (commandStart ?? 0));
-			const lines: string[] = [];
-			for (let row = start; row < end; row++) {
-				const line = buffer.getLine(row);
-				const text = line?.translateToString(!buffer.getLine(row + 1)?.isWrapped) ?? '';
-				if (line?.isWrapped && lines.length) {
-					lines[lines.length - 1] += text;
-				} else {
-					lines.push(text);
-				}
-			}
-			// Avoid reusing a footer left above a shell prompt after the CLI exits.
-			if (!commandLine && !source.hasChildProcesses) {
-				const lastLine = lines.findLast(line => line.trim().length > 0);
-				if (!lastLine || !/shift\+tab to cycle|for agents.*for shortcuts/i.test(lastLine)) {
-					return undefined;
-				}
-			}
-			return getSessionForkCommand(commandLine, lines);
-		};
-		const command = readCommand();
-		if (!command) {
-			notifications.info(localize('agentSessionNotFound', "현재 터미널에서 Codex 또는 Claude Code 세션 ID를 찾지 못했습니다."));
-			return;
-		}
-
+		const files = accessor.get(IFileService);
 		if (source.target !== TerminalLocation.Panel || views.getViewLocationById(TERMINAL_VIEW_ID) !== ViewContainerLocation.Panel || !isHorizontal(layout.getPanelPosition())) {
 			notifications.info(localize('agentSessionSplitUnavailable', "오른쪽으로 분할하려면 터미널을 위쪽 또는 아래쪽 패널에 배치하세요."));
 			return;
 		}
-
-		const cwd = await source.getCwdResource();
-		if (!cwd || services.service.activeInstance !== source || detection?.executingCommand !== commandLine || detection?.currentCommand?.commandExecutedMarker !== marker || source.xterm?.raw.buffer.active !== buffer || readCommand() !== command) {
-			notifications.info(localize('agentSessionChanged', "터미널의 작업 폴더 또는 현재 세션을 확인하지 못했습니다."));
+		if (pending.has(source)) {
 			return;
 		}
-		const split = await services.service.createTerminal({ location: { parentTerminal: source }, cwd });
-		await services.service.focusInstance(split);
-		await split.runCommand(command, true);
+		pending.add(source);
+		try {
+			const match = await lookup(source);
+			const session = match?.session;
+			const command = getSessionForkCommand(session);
+			if (!session || !command) {
+				notifications.info(localize('agentSessionNotFound', "실행 중인 세션을 확인할 수 없습니다. Agent Session: Check Hooks Status를 확인하고 새 터미널에서 CLI를 실행하세요."));
+				return;
+			}
+			if (match.needsConfirmation && !(await dialogs.confirm({
+				message: localize('confirmRequestedSession', "분기할 대화를 확인해 주세요."),
+				detail: localize('requestedSessionDetail', "현재 세션이 아직 연결되지 않았습니다. 실행 명령에 지정한 {0} 대화 {1}을 복제할까요?", agentNames[session.provider], session.sessionId),
+				primaryButton: localize('confirmFork', "Fork Session")
+			})).confirmed) {
+				return;
+			}
+			const cwd = source.remoteAuthority ? URI.from({ scheme: Schemas.vscodeRemote, authority: source.remoteAuthority, path: session.cwd }) : URI.file(session.cwd);
+			if (!(await files.stat(cwd)).isDirectory || !sameSession(session, (await lookup(source))?.session) || source.isDisposed || services.service.activeInstance !== source) {
+				notifications.info(localize('agentSessionChanged', "터미널의 작업 폴더 또는 현재 세션을 확인하지 못했습니다."));
+				return;
+			}
+			const split = await services.service.createTerminal({ location: { parentTerminal: source }, cwd });
+			if (source.remoteAuthority !== split.remoteAuthority || source.isDisposed || split.isDisposed) {
+				notifications.warn(localize('targetChanged', "터미널 연결이 변경되어 복제를 중단했습니다."));
+				return;
+			}
+			await services.service.focusInstance(split);
+			await split.runCommand(command, true);
+			await verifyFork(split, session, notifications);
+		} catch {
+			notifications.warn(localize('forkFailed', "터미널 세션을 복제할 수 없습니다. 터미널 프로세스와 작업 폴더를 확인하세요."));
+		} finally {
+			pending.delete(source);
+		}
 	}
 });

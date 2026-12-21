@@ -47,7 +47,13 @@ VSKode를 설치하면 **Extension Hub**, **Open Remote - SSH**, **Sort lines**�
 
 ![검색 지연을 분석한 뒤 원본에서는 인덱스를 적용하고 새 세션에서는 캐시를 검토하는 예시](docs/session-fork.svg)
 
-터미널 상태줄에 **세션 ID**가 보여야 합니다. ID를 찾을 수 없으면 알림이 뜹니다.
+1. 명령 팔레트에서 **Agent Session: Install Hooks**를 실행합니다. Codex와 Claude Code 중 사용할 항목만 선택합니다.
+2. 새 터미널에서 평소처럼 `codex` 또는 `claude`를 실행합니다. Codex가 훅 검토를 요청하면 `/hooks`에서 VSKode 항목을 검토하고 승인합니다.
+3. 복제할 대화가 실행 중인 터미널에 포커스를 두고 위 단축키를 누릅니다. 화면에 세션 ID가 보이지 않거나 위로 스크롤한 상태에서도 동작합니다.
+
+**Agent Session: Check Hooks Status**로 등록 상태와 현재 터미널의 연결을 확인합니다. **Agent Session: Uninstall Hooks**로 선택한 프로그램의 VSKode 훅을 제거합니다. SSH 원격 터미널은 연결한 호스트에서 따로 설치합니다.
+
+공유 서버에서 터미널이 뒤섞이지 않도록 훅을 설치한 새 Bash·Zsh·Fish 터미널에서는 대화형 Codex에 `--no-daemon`을 적용합니다. [설치 범위와 분기 동작](src/vs/workbench/contrib/terminalContrib/sessionFork/README.md)
 
 ## 편집기와 탐색기
 
