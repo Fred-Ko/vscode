@@ -91,6 +91,8 @@ jobs:
           pnpm install --frozen-lockfile
       - name: 패키지 회귀 검증
         run: node --test build/lib/test/npmPackage.test.ts
+      - name: Extension Hub 설치와 업데이트 검증
+        run: pnpm --dir extensions/extension-hub run test
       - name: Open Remote SSH 서버 주소 설정
         run: |
           node <<'NODE'
@@ -130,6 +132,8 @@ jobs:
             client='../VSCode-linux-x64/resources/app'
             test -x ../VSCode-linux-x64/bin/code
           fi
+          test -s "$client/extensions/extension-hub/dist/main.js"
+          test -s "$client/extensions/extension-hub/media/hub.js"
           test -x "$server/node"
           test -s "$server/out/server-main.js"
           test -s "$server/out/bootstrap-fork.js"

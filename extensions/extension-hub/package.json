@@ -1,0 +1,474 @@
+{
+  "name": "extension-hub",
+  "displayName": "Extension Hub",
+  "description": "Manage extensions from GitHub Releases, Open VSX and local VSIX files.",
+  "publisher": "vscode",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "main": "./out/main",
+  "scripts": {
+    "compile": "gulp compile-extension:extension-hub",
+    "watch": "gulp watch-extension:extension-hub",
+    "test": "node ../node_modules/typescript/bin/tsc -p . && node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "semver": "7.8.5",
+    "yauzl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.x",
+    "@types/semver": "^7.5.8",
+    "@types/yauzl": "^2.10.0",
+    "yazl": "^2.4.3"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "extensionHub.open",
+        "category": "Extension Hub",
+        "title": "Open Extension Hub",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "extensionHub.add",
+        "category": "Extension Hub",
+        "title": "Add Extension Source",
+        "icon": "$(add)"
+      },
+      {
+        "command": "extensionHub.check",
+        "category": "Extension Hub",
+        "title": "Check for Updates",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "extensionHub.updateAll",
+        "category": "Extension Hub",
+        "title": "Update All",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "extensionHub.search",
+        "category": "Extension Hub",
+        "title": "Search Extensions",
+        "icon": "$(search)"
+      },
+      {
+        "command": "extensionHub.manage",
+        "category": "Extension Hub",
+        "title": "Manage Extension",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "extensionHub.install",
+        "category": "Extension Hub",
+        "title": "Install",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "extensionHub.update",
+        "category": "Extension Hub",
+        "title": "Update",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "extensionHub.versions",
+        "category": "Extension Hub",
+        "title": "Install Specific Version…",
+        "icon": "$(versions)"
+      },
+      {
+        "command": "extensionHub.rollback",
+        "category": "Extension Hub",
+        "title": "Roll Back…",
+        "icon": "$(history)"
+      },
+      {
+        "command": "extensionHub.pin",
+        "category": "Extension Hub",
+        "title": "Pin or Unpin Build",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "extensionHub.autoUpdate",
+        "category": "Extension Hub",
+        "title": "Toggle Auto Update",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "extensionHub.toggleSource",
+        "category": "Extension Hub",
+        "title": "Enable or Pause Source",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "extensionHub.remove",
+        "category": "Extension Hub",
+        "title": "Stop Managing…",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "extensionHub.uninstall",
+        "category": "Extension Hub",
+        "title": "Uninstall…",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "extensionHub.edit",
+        "category": "Extension Hub",
+        "title": "Edit Source…",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "extensionHub.group",
+        "category": "Extension Hub",
+        "title": "Edit Groups…",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "extensionHub.history",
+        "category": "Extension Hub",
+        "title": "Show Activity",
+        "icon": "$(history)"
+      },
+      {
+        "command": "extensionHub.github",
+        "category": "Extension Hub",
+        "title": "Manage GitHub Account…",
+        "icon": "$(github)"
+      },
+      {
+        "command": "extensionHub.import",
+        "category": "Extension Hub",
+        "title": "Import Sources…",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "extensionHub.export",
+        "category": "Extension Hub",
+        "title": "Export Sources…",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "extensionHub.settings",
+        "category": "Extension Hub",
+        "title": "Extension Hub Settings",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "extensionHub.log",
+        "category": "Extension Hub",
+        "title": "Show Log",
+        "icon": "$(output)"
+      },
+      {
+        "command": "extensionHub.synchronize",
+        "category": "Extension Hub",
+        "title": "Synchronize Extensions…",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "extensionHub.clearCache",
+        "category": "Extension Hub",
+        "title": "Clear Rollback Cache…",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "extensionHub.migrate",
+        "title": "Import VSIX Manager Settings…",
+        "category": "Extension Hub",
+        "icon": "$(import)"
+      },
+      {
+        "command": "extensionHub.adopt",
+        "title": "Manage Installed Extensions…",
+        "icon": "$(extensions)",
+        "category": "Extension Hub"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "extensionHub",
+          "title": "Extension Hub",
+          "icon": "media/hub.svg"
+        }
+      ]
+    },
+    "views": {
+      "extensionHub": [
+        {
+          "id": "extensionHub.library",
+          "name": "Library",
+          "contextualTitle": "Extension Hub",
+          "icon": "media/hub.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "extensionHub.library",
+        "contents": "Choose a GitHub release, marketplace extension or local VSIX to manage.\n[Add Extension Source](command:extensionHub.add)\n[Open Extension Hub](command:extensionHub.open)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "extensionHub.open",
+          "when": "view == extensionHub.library",
+          "group": "navigation@0"
+        },
+        {
+          "command": "extensionHub.add",
+          "when": "view == extensionHub.library",
+          "group": "navigation@1"
+        },
+        {
+          "command": "extensionHub.search",
+          "when": "view == extensionHub.library",
+          "group": "navigation@2"
+        },
+        {
+          "command": "extensionHub.check",
+          "when": "view == extensionHub.library",
+          "group": "navigation@3"
+        },
+        {
+          "command": "extensionHub.updateAll",
+          "when": "view == extensionHub.library",
+          "group": "actions@4"
+        },
+        {
+          "command": "extensionHub.synchronize",
+          "when": "view == extensionHub.library",
+          "group": "actions@5"
+        },
+        {
+          "command": "extensionHub.github",
+          "when": "view == extensionHub.library",
+          "group": "actions@6"
+        },
+        {
+          "command": "extensionHub.import",
+          "when": "view == extensionHub.library",
+          "group": "actions@7"
+        },
+        {
+          "command": "extensionHub.export",
+          "when": "view == extensionHub.library",
+          "group": "actions@8"
+        },
+        {
+          "command": "extensionHub.settings",
+          "when": "view == extensionHub.library",
+          "group": "actions@9"
+        },
+        {
+          "command": "extensionHub.log",
+          "when": "view == extensionHub.library",
+          "group": "actions@10"
+        },
+        {
+          "command": "extensionHub.adopt",
+          "when": "view == extensionHub.library",
+          "group": "actions@6"
+        },
+        {
+          "command": "extensionHub.migrate",
+          "when": "view == extensionHub.library",
+          "group": "actions@7"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "extensionHub.install",
+          "when": "view == extensionHub.library && viewItem == available",
+          "group": "inline@1"
+        },
+        {
+          "command": "extensionHub.update",
+          "when": "view == extensionHub.library && viewItem == update",
+          "group": "inline@1"
+        },
+        {
+          "command": "extensionHub.manage",
+          "when": "view == extensionHub.library && viewItem =~ /^(installed|update|inactive)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "extensionHub.versions",
+          "when": "view == extensionHub.library && viewItem != section",
+          "group": "1_updates@1"
+        },
+        {
+          "command": "extensionHub.rollback",
+          "when": "view == extensionHub.library && viewItem =~ /^(installed|update)$/",
+          "group": "1_updates@2"
+        },
+        {
+          "command": "extensionHub.pin",
+          "when": "view == extensionHub.library && viewItem =~ /^(installed|update)$/",
+          "group": "1_updates@3"
+        },
+        {
+          "command": "extensionHub.autoUpdate",
+          "when": "view == extensionHub.library && viewItem != section",
+          "group": "1_updates@4"
+        },
+        {
+          "command": "extensionHub.edit",
+          "when": "view == extensionHub.library && viewItem != section",
+          "group": "2_source@1"
+        },
+        {
+          "command": "extensionHub.group",
+          "when": "view == extensionHub.library && viewItem != section",
+          "group": "2_source@2"
+        },
+        {
+          "command": "extensionHub.toggleSource",
+          "when": "view == extensionHub.library && viewItem != section",
+          "group": "2_source@3"
+        },
+        {
+          "command": "extensionHub.remove",
+          "when": "view == extensionHub.library && viewItem != section",
+          "group": "3_remove@1"
+        },
+        {
+          "command": "extensionHub.uninstall",
+          "when": "view == extensionHub.library && viewItem =~ /^(installed|update)$/",
+          "group": "3_remove@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "extensionHub.install",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.update",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.manage",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.versions",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.rollback",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.pin",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.autoUpdate",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.edit",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.group",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.toggleSource",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.remove",
+          "when": "false"
+        },
+        {
+          "command": "extensionHub.uninstall",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Extension Hub",
+      "properties": {
+        "extensionHub.autoCheck": {
+          "type": "boolean",
+          "scope": "application",
+          "default": true,
+          "description": "Check registered sources on startup and at the configured interval."
+        },
+        "extensionHub.autoUpdate": {
+          "type": "boolean",
+          "scope": "application",
+          "default": true,
+          "description": "Allow automatic updates for sources you explicitly enable. Pinned builds are never updated automatically."
+        },
+        "extensionHub.checkIntervalMinutes": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 10080,
+          "default": 360,
+          "scope": "application",
+          "description": "Time between background checks, in minutes."
+        },
+        "extensionHub.cacheVersions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3,
+          "scope": "application",
+          "description": "Number of previously installed packages to keep per extension for rollback."
+        },
+        "extensionHub.notifications": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Notify when an update is available or installed."
+        },
+        "extensionHub.schedule": {
+          "type": "string",
+          "scope": "application",
+          "default": "",
+          "maxLength": 256,
+          "description": "Optional local five-field cron schedule, for example 0 9 * * 1-5. When set, replaces the check interval while the editor is running."
+        },
+        "extensionHub.requestIntervalMs": {
+          "type": "integer",
+          "scope": "application",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 10000,
+          "description": "Minimum delay between consecutive requests to the same server, in milliseconds."
+        }
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fred-Ko/vscode.git",
+    "directory": "extensions/extension-hub"
+  }
+}

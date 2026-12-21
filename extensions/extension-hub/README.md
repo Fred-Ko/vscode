@@ -1,0 +1,64 @@
+# Extension Hub
+
+VSKode 데스크톱에 포함되는 확장 관리자입니다. 사용자가 직접 등록한 GitHub 릴리스, Forgejo, Open VSX, 호환 마켓플레이스와 로컬 VSIX를 관리합니다. 새 프로필의 등록 목록은 비어 있습니다. 별도 관리자 확장이나 스케줄러를 설치할 필요가 없습니다.
+
+## GitHub 저장소 연결
+
+1. 활동 표시줄에서 **Extension Hub**를 열고 **Add Extension Source**를 선택합니다. 명령 팔레트에서 **Extension Hub: Open Extension Hub**를 실행해도 됩니다.
+2. **GitHub Releases**를 선택합니다. 공개 저장소는 로그인 없이 사용할 수 있습니다. 비공개 저장소는 GitHub 계정으로 로그인하거나 **Add Access Token**으로 해당 저장소의 콘텐츠 읽기 권한이 있는 토큰을 등록합니다.
+3. 목록에서 저장소를 선택하거나 `owner/repository` 또는 HTTPS 주소를 입력합니다. **Stable**은 정식 릴리스만 조회하고 **Include Pre-Releases**는 미리보기 버전도 포함합니다.
+4. 여러 확장이 있으면 원하는 VSIX를 선택합니다. 화면에 표시된 실제 확장 ID, 게시자, 버전, 의존 확장과 파일의 SHA-256을 확인한 다음 설치 방법을 선택합니다.
+
+| 메뉴 | 동작 |
+| --- | --- |
+| **Install Only** | 선택한 빌드를 설치하고 앞으로는 수동으로 업데이트합니다. |
+| **Install & Auto Update** | 설치하고 이 소스에서 제공할 새 빌드에도 자동 업데이트를 허용합니다. |
+| **Track Only** | 소스와 최신 버전만 기록합니다. 설치하거나 이미 설치된 파일을 바꾸지 않습니다. |
+
+GitHub Actions가 `publisher.name-1.2.3.vsix`처럼 일관된 이름으로 릴리스에 파일을 첨부하면 관리하기 쉽습니다. 플랫폼별 파일에는 `-darwin-arm64`, `-linux-x64`처럼 대상을 붙일 수 있습니다. 태그가 커밋별로 달라져도 패키지 버전과 릴리스·파일 식별자를 함께 비교합니다. 같은 버전을 다시 빌드하면 **new build**로 표시합니다. 소스 코드만 푸시해 놓은 상태에서는 설치 파일을 만들지 않습니다.
+
+## 관리와 복구
+
+- **Library**에서 이름, 확장 ID, 소스, 그룹을 검색합니다. 필터를 설정하면 **Update Filtered**가 화면에 남은 업데이트만 적용합니다. 사이드바에서도 여러 항목을 선택할 수 있습니다.
+- **Manage**에서 에디터의 기존 확장 상세 화면을 열어 활성화하거나 비활성화합니다. **Inactive**는 이전에 관리한 확장이 확장 호스트에서 보이지 않는 상태입니다. 비활성화되었거나 제거된 항목을 자동으로 다시 설치하지 않습니다.
+- **Choose Version**으로 특정 빌드를 설치하면 해당 빌드가 고정됩니다. **Roll Back**은 보관된 패키지의 체크섬을 다시 확인한 뒤 이전 빌드로 돌아가 고정합니다. **Unpin Build**로 고정을 해제합니다. 관리 전에 설치했던 버전은 캐시에 없습니다.
+- **Add Fallback**에서 대체 소스의 실제 패키지를 검사하고 우선순위를 정할 수 있습니다. 기본 소스 조회에 성공했지만 호환되는 파일이 없을 때만 대체 소스를 사용합니다. 영구적인 HTTPS 직접 링크는 쿼리 문자열 없이 `.vsix`로 끝나야 하며 서버가 `HEAD` 요청과 `ETag` 또는 `Last-Modified`를 지원해야 합니다.
+- **Pause Source**는 해당 소스 조회를 중단합니다. **Stop Managing**은 설치된 확장을 유지하고 관리 기록과 패키지 캐시를 정리합니다. **Uninstall**은 확장을 제거하고 해당 소스의 자동 업데이트를 끕니다.
+- **Sources**에서 기존 확장을 등록하거나 설정을 가져오고 내보냅니다. **Import VSIX Manager**는 사용자 설정에서 지원되는 소스와 그룹을 읽습니다. 대체 후보는 첫 항목만 제안하고 이전 토큰과 예약 작업은 복사하지 않습니다. 이전에 비활성화된 항목은 추적만 할 수 있습니다.
+- 로컬 패키지는 사이드바에 놓거나 파일을 선택합니다. 디렉터리는 바로 아래 하위 폴더까지 검사합니다. 자동 업데이트는 신뢰할 수 있는 사용자가 쓰는 경로에서만 사용하세요.
+- 원격 창에서는 호스트를 혼동하지 않도록 자동 업데이트와 로컬 패키지 변경을 중단합니다. **Install on Remote Host**로 에디터의 원격 설치 선택기를 엽니다. 원격별 자동 배포는 지원하지 않습니다.
+- **Activity**와 **Show Log**에서 설치 이력과 오류를 확인할 수 있습니다. 에디터가 다시 로드를 요청하면 작업을 저장한 후 적용합니다.
+
+## 동작 설정
+
+| 설정 | 기본값 | 적용 범위 |
+| --- | --- | --- |
+| `extensionHub.autoCheck` | `true` | 시작 시 검사 주기가 지났는지 확인하고 이후 주기적으로 검사합니다. |
+| `extensionHub.autoUpdate` | `true` | 개별 소스에서 허용한 자동 업데이트에만 적용됩니다. |
+| `extensionHub.checkIntervalMinutes` | `360` | 백그라운드 검사 간격입니다. 15분부터 7일까지 설정할 수 있습니다. |
+| `extensionHub.schedule` | 빈 문자열 | 분, 시, 일, 월, 요일 순서의 숫자 기반 Cron 표현식을 지정하면 일반 주기를 대체합니다. `0 9 * * 1-5`는 편집기가 실행 중인 평일 오전 9시입니다. |
+| `extensionHub.requestIntervalMs` | `0` | 동일한 서버로 보내는 요청 사이의 최소 간격을 밀리초로 지정합니다. |
+| `extensionHub.cacheVersions` | `3` | 현재 빌드와 별도로 보관할 이전 패키지 수입니다. |
+| `extensionHub.notifications` | `true` | 백그라운드에서 확인하거나 적용한 업데이트를 알립니다. |
+
+설정은 에디터 전체에 적용하며 소스와 보관 파일은 프로필의 확장 저장소에 둡니다. 등록한 토큰은 에디터의 Secret Storage에만 저장합니다. 다운로드 주소가 다른 호스트로 리디렉션되면 인증 헤더를 제거합니다. VSIX는 256MB까지 허용합니다. ZIP 구조와 파일별 CRC, 두 매니페스트의 확장 ID 및 버전, 플랫폼과 에디터 호환성을 검사합니다. 배포처에서 SHA-256을 제공하면 파일과 대조합니다. 파일 해시는 게시자 서명을 대신하지 않습니다.
+
+## 개발과 검증
+
+별도 코어 API를 추가하지 않고 데스크톱 UI 확장으로 등록합니다. 설치와 삭제에는 기존 Workbench 명령을 사용합니다. 오프라인에서도 설치된 확장을 열 수 있도록 `_extensions.manage`를 사용하고 사용할 수 없으면 확장 ID 검색으로 전환합니다. 업스트림 변경 시 이 명령과 VSIX 설치 동작을 함께 확인합니다.
+
+저장소 루트에서 의존성을 준비한 후 다음 명령을 실행합니다.
+
+```sh
+pnpm --dir extensions/extension-hub run test
+node extensions/extension-hub/esbuild.mts
+```
+
+확장 호스트 검증은 비어 있는 임시 프로필에서 수행합니다.
+
+```sh
+profile="$(mktemp -d)"
+code --user-data-dir="$profile/user" --extensions-dir="$profile/extensions" \
+  --extensionDevelopmentPath="$PWD/extensions/extension-hub" \
+  --extensionTestsPath="$PWD/extensions/extension-hub/test/host.cjs"
+```

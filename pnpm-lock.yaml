@@ -1273,6 +1273,28 @@ importers:
         specifier: 24.x
         version: 24.12.4
 
+  extensions/extension-hub:
+    dependencies:
+      semver:
+        specifier: 7.8.5
+        version: 7.8.5
+      yauzl:
+        specifier: ^3.3.1
+        version: 3.3.1
+    devDependencies:
+      '@types/node':
+        specifier: 24.x
+        version: 24.12.4
+      '@types/semver':
+        specifier: ^7.5.8
+        version: 7.5.8
+      '@types/yauzl':
+        specifier: ^2.10.0
+        version: 2.10.3
+      yazl:
+        specifier: ^2.4.3
+        version: 2.4.3
+
   extensions/git:
     dependencies:
       '@joaomoreno/unique-names-generator':

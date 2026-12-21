@@ -29,6 +29,7 @@ export const workspaceMembers = [
 	'extensions/debug-server-ready',
 	'extensions/emmet',
 	'extensions/extension-editing',
+	'extensions/extension-hub',
 	'extensions/git',
 	'extensions/git-base',
 	'extensions/github',
