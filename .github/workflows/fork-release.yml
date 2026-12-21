@@ -249,7 +249,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: build/fork
+          sparse-checkout: |
+            build/fork
+            scripts/fork
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos-app-for-signing
@@ -272,10 +274,21 @@ jobs:
           dmg_contents=$(mktemp -d)
           trap 'rm -rf "$dmg_contents"' EXIT
           ditto "$app" "$dmg_contents/VSKode.app"
+          install -m 755 scripts/fork/install.sh "$dmg_contents/Install or Update VSKode.command"
           ln -s /Applications "$dmg_contents/Applications"
           touch "$dmg_contents/VSKode.app"
           hdiutil create -volname VSKode -srcfolder "$dmg_contents" -fs HFS+ -format UDZO release-assets/vskode-macos-arm64.dmg
           hdiutil verify release-assets/vskode-macos-arm64.dmg
+          mount_dir=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount_dir" release-assets/vskode-macos-arm64.dmg
+          test_home=$(mktemp -d)
+          trap 'hdiutil detach "$mount_dir"; rm -rf "$dmg_contents" "$test_home"' EXIT
+          installer="$mount_dir/Install or Update VSKode.command"
+          test -x "$installer"
+          cmp scripts/fork/install.sh "$installer"
+          HOME="$test_home" VSKODE_INSTALL_DIR="$test_home/Applications" VSKODE_BIN_DIR="$test_home/bin" "$installer"
+          test "$(readlink "$test_home/bin/code")" = "$test_home/Applications/VSKode.app/Contents/Resources/app/bin/code"
+          "$test_home/bin/code" --version | grep -Fx "$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos-dmg
@@ -332,7 +345,7 @@ jobs:
           - Open Remote SSH 자동 설치용 서버: `vskode-reh-darwin-arm64.tar.gz`, `vskode-reh-linux-x64.tar.gz`
           - 파일 검증: `SHA256SUMS`
 
-          DMG를 열고 VSKode를 Applications 폴더로 드래그하면 설치됩니다.
+          Mac에서는 DMG 안의 `Install or Update VSKode.command`를 두 번 클릭하면 네트워크 없이 설치하거나 업데이트할 수 있습니다.
 
           ## 한 줄 설치 또는 업데이트
 
@@ -340,11 +353,12 @@ jobs:
           curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh | sh
           ```
 
-          macOS는 `~/Applications/VSKode.app`에 설치하며 `~/.local/bin/code` 명령을 만듭니다.
+          macOS는 기존 설치 위치를 유지하고 Dock과 `code`를 연결합니다. 두 곳에 설치되어 있으면 서명을 확인하고 사용자 폴더의 중복본을 백업합니다.
+          실행 중인 VSKode는 정상 종료 후 다시 열립니다. 저장 안내에서 종료를 취소하면 앱을 교체하지 않습니다.
           Fedora는 `sudo dnf install`로 RPM을 설치합니다.
           사용자 설정과 확장 폴더는 삭제하지 않습니다.
           macOS 앱은 VSKode 전용 인증서로 자체 서명합니다. Apple 공증은 적용하지 않습니다.
-          기존 임시 서명 버전에서 전환할 때 키체인이 접근을 다시 요청할 수 있습니다. 이 릴리스의 VSKode임을 확인한 뒤 ‘항상 허용’을 선택하면 이후 같은 서명으로 업데이트해도 승인이 유지됩니다.
+          기존 임시 서명 버전에서 전환할 때 키체인이 접근을 다시 요청할 수 있습니다. 이 릴리스의 VSKode임을 확인한 뒤 macOS 창에서 ‘항상 허용’을 선택하면 해당 앱의 접근 권한이 저장됩니다. ‘허용’은 한 번만 적용됩니다.
           처음 실행할 때 macOS의 보안 설정에서 실행 허용이 필요할 수 있습니다.
           NOTES
           gh release upload "$tag" "${assets[@]}" SHA256SUMS --clobber

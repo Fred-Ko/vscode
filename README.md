@@ -12,6 +12,8 @@ curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh
 
 [최신 릴리즈 다운로드](https://github.com/Fred-Ko/vscode/releases/latest) · macOS ARM64용 DMG · Fedora x86_64용 RPM
 
+Mac에서는 위 명령을 실행하거나 DMG 안의 **Install or Update VSKode.command**를 두 번 클릭합니다. 설치 도구가 기존 앱 위치와 Dock, `code` 명령을 맞추고 실행 중이던 VSKode를 정상 종료한 뒤 다시 엽니다. [중복 설치와 키체인 안내](docs/fork-releases.md#macos-설치와-업데이트)
+
 ### 기본 제공 확장
 
 VSKode를 설치하면 **Extension Hub**, **Open Remote - SSH**, **Sort lines**가 함께 설치되고 창을 연 뒤 자동으로 활성화됩니다. 확장 파일을 별도로 받거나 활성화할 필요가 없습니다. 확장 보기의 `@builtin` 필터에서 각 확장을 확인하고 비활성화할 수 있습니다.

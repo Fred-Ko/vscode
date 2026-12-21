@@ -20,10 +20,19 @@ curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh
 
 | 시스템 | 파일 | 설치 결과 |
 | --- | --- | --- |
-| Apple Silicon Mac | `vskode-macos-arm64.dmg` | `~/Applications/VSKode.app`, `~/.local/bin/code` |
+| Apple Silicon Mac | `vskode-macos-arm64.dmg` | 기존 위치 유지, 처음 설치 시 `/Applications` 우선, 명령은 `~/.local/bin/code` |
 | Fedora x86_64 | `vskode-linux-x86_64.rpm` | `dnf`로 설치, `code` 명령과 앱 메뉴 등록 |
 
-macOS 설치 경로는 `VSKODE_INSTALL_DIR`, CLI 경로는 `VSKODE_BIN_DIR`로 지정할 수 있습니다. 기본 CLI 경로가 `PATH`에 없다면 `~/.local/bin/code`로 실행하거나 해당 디렉터리를 `PATH`에 추가합니다. 업데이트할 앱이 실행 중이면 앱을 종료하고 설치 명령을 다시 실행합니다.
+## macOS 설치와 업데이트
+
+Mac의 터미널에서 위의 한 줄 명령을 실행하거나 DMG 안의 **Install or Update VSKode.command**를 두 번 클릭합니다. DMG의 설치 도구는 옆에 있는 서명된 앱을 사용하므로 오프라인에서도 동작합니다. 앱을 직접 드래그하면 설치 도구가 실행되지 않습니다.
+
+- 설치 도구가 `/Applications`와 `~/Applications`를 확인합니다. 한 곳에만 설치되어 있으면 그 위치를 유지합니다. 처음 설치할 때는 `/Applications`에 쓰기 권한이 있으면 그곳에 설치하고, 없으면 `~/Applications`에 설치합니다.
+- 두 곳 모두 같은 VSKode 서명으로 확인되면 `/Applications/VSKode.app`을 업데이트하고 사용자 폴더의 중복 앱을 `~/Library/Application Support/VSKode Backups/Previous.*/VSKode.app.backup`으로 옮깁니다. 복구하려면 이 백업을 별도 폴더로 복사한 뒤 이름을 `VSKode.app`으로 바꿉니다. 서명이 다르면 어느 쪽도 교체하지 않습니다.
+- 설치 도구가 기존 Dock 아이콘, `code`와 Finder의 **Open in VSKode**를 갱신합니다. 다른 앱이 사용하는 명령이나 직접 만든 Finder 서비스는 보존합니다.
+- 전용 인증서로 서명된 앱이 실행 중이면 정상 종료를 요청하고 교체가 끝나면 다시 엽니다. 저장 안내에서 취소하거나 60초 안에 종료되지 않으면 교체를 중단합니다. 별도 프로필이나 테스트 세션이 같은 실행 파일을 사용 중인 경우에도 해당 프로세스를 강제로 종료하지 않습니다. 종료 전에 터미널에서 따로 확인하려면 설치 명령 끝의 `sh`를 `sh -s -- --confirm-quit`으로 바꿉니다.
+
+설치 위치를 직접 지정하려면 `VSKODE_INSTALL_DIR`를 사용합니다. 이 경우 기본 경로의 다른 앱을 정리하지 않습니다. CLI 경로는 `VSKODE_BIN_DIR`로 지정할 수 있습니다. 기본 CLI 경로가 `PATH`에 없다면 `~/.local/bin/code`로 실행하거나 해당 디렉터리를 `PATH`에 추가합니다.
 
 이전 설치 스크립트의 `CODE_OSS_INSTALL_DIR`과 `CODE_OSS_BIN_DIR`도 인식합니다. macOS에서는 기존 명령 링크를 유지하며, Fedora에서는 배포자가 `Fred-Ko`인 이전 `code-oss` 패키지만 설치 스크립트가 `vskode`로 교체합니다.
 
@@ -33,14 +42,15 @@ macOS 패키지는 VSKode 전용 인증서로 자체 서명하며 Apple 공증�
 
 ## macOS 키체인 접근
 
-이전 임시 서명 버전에서 업데이트하면 macOS가 `VSKode Safe Storage` 접근을 한 번 더 요청할 수 있습니다. 이 저장소에서 받은 VSKode를 실행한 것이 맞는지 확인하고 macOS 창에서 **항상 허용**을 선택합니다. 로그인 키체인 암호는 해당 시스템 창에만 입력합니다. 키체인 항목을 지우거나 모든 앱에 접근을 허용할 필요가 없습니다.
+이전 임시 서명에 연결된 `VSKode Safe Storage` 항목에는 기존 빌드의 허용 조건이 남을 수 있습니다. [Apple의 접근 권한 안내](https://support.apple.com/ko-kr/guide/mac-help/kychn002/mac)에 따라 이 저장소에서 받은 VSKode가 요청한 것이 맞는지 확인하고 macOS 창에서 **항상 허용**을 선택합니다. **허용**은 해당 요청에만 적용됩니다. 설치 도구는 사용자의 키체인 접근 권한을 변경하지 않습니다. 로그인 키체인 암호는 해당 시스템 창에만 입력합니다. 키체인 항목을 지우거나 모든 앱에 접근을 허용할 필요가 없습니다.
 
 [Electron의 저장소](https://www.electronjs.org/docs/latest/api/safe-storage)는 macOS 키체인을 사용합니다. [macOS의 코드 서명 정책](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)에 따라 이전 임시 서명은 빌드마다 달라지는 코드 해시로 앱을 식별했습니다. 이제 앱 식별자 `dev.vskode.app`과 서명 인증서를 함께 사용하므로 앱 내용이 바뀌어도 같은 앱으로 확인할 수 있습니다. 키체인이 잠겼거나 계정 암호가 바뀐 경우에는 macOS가 별도로 인증을 요청할 수 있습니다.
 
 설치된 앱의 서명과 식별 조건은 다음 명령으로 확인합니다. 다른 위치에 설치한 경우 `app` 경로를 변경합니다.
 
 ```sh
-app="$HOME/Applications/VSKode.app"
+app="/Applications/VSKode.app"
+[ -d "$app" ] || app="$HOME/Applications/VSKode.app"
 codesign --verify --deep --strict "$app"
 codesign -d -r- "$app"
 ```
@@ -49,7 +59,7 @@ codesign -d -r- "$app"
 
 ## 파일을 직접 받아 설치
 
-Mac에서는 DMG를 열고 VSKode.app을 Applications 폴더로 옮깁니다. Fedora에서는 RPM을 받은 폴더에서 다음 명령으로 설치합니다.
+Mac에서는 DMG를 열고 **Install or Update VSKode.command**를 실행합니다. Fedora에서는 RPM을 받은 폴더에서 다음 명령으로 설치합니다.
 
 ```sh
 sudo dnf install ./vskode-linux-x86_64.rpm

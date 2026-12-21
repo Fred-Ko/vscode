@@ -22,7 +22,14 @@ class InstallTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
+        self.system = self.root / 'System Applications'
+        self.system.mkdir()
+        self.installer = self.root / 'install.sh'
+        # Sandbox the system Applications directory, including when the tests run on a Mac.
+        installer = INSTALLER.read_text().replace('system_dir=/Applications', 'system_dir="$FIXTURE_ROOT/System Applications"')
+        self.installer.write_text(installer.replace('/System/Library/CoreServices/', '$FIXTURE_ROOT/services/')
+                                  .replace('/System/Library/Frameworks/CoreServices.framework/', '$FIXTURE_ROOT/services/'))
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         self.payload = self.root / 'payload'
@@ -31,6 +38,7 @@ class InstallTest(unittest.TestCase):
         (app / 'Contents/Resources/app/bin').mkdir(parents=True)
         (app / 'Contents/Info.plist').write_text('검증용 앱')
         (app / 'Contents/Resources/app/bin/code').write_text('검증용 명령')
+        (app / 'Contents/Resources/app/bin/code').chmod(0o755)
         self.install_dir = self.root / 'Applications'
         self.command_dir = self.root / 'commands'
         self.log = self.root / 'commands.log'
@@ -56,17 +64,32 @@ print(os.environ['TEST_SYSTEM' if sys.argv[1]=='-s' else 'TEST_ARCH'])
 r=pathlib.Path(os.environ['FIXTURE_ROOT'])
 if os.environ.get('APP_RUNNING') and (os.environ.get('STAY_RUNNING') or not (r/'quit-requested').exists()):
     for pid in ['123', '456']:
-        print(pid+' '+os.environ['CODE_OSS_INSTALL_DIR']+'/VSKode.app/Contents/MacOS/VSKode --test')
+        folder=os.environ.get('RUNNING_DIRECTORY',str(r/'Applications'))
+        print(pid+' '+folder+'/VSKode.app/Contents/MacOS/VSKode '+os.environ.get('RUNNING_ARGS','--test'))
 if os.environ.get('OTHER_APP_RUNNING'):
     print('789 /other/VSKode.app/Contents/MacOS/VSKode')
 ''')
         self.mock('osascript', '''import os,pathlib,sys
 r=pathlib.Path(os.environ['FIXTURE_ROOT'])
 with (r/'commands.log').open('a') as f:f.write('osascript '+' '.join(sys.argv[1:])+'\\n')
+if 'com.apple.dock' in sys.stdin.read():
+    with (r/'commands.log').open('a') as f:f.write('Dock '+' '.join(sys.argv[4:])+'\\n')
+    if os.environ.get('DOCK_ERROR'):sys.exit(1)
+    print(os.environ.get('DOCK_CHANGES','0'))
+    sys.exit(0)
 if os.environ.get('FAIL_QUIT'):sys.exit(1)
 (r/'quit-requested').touch()
 ''')
         self.mock('sleep', 'pass\n')
+        for command in ['open','killall']:
+            self.mock(command, '''import os,sys,pathlib
+r=pathlib.Path(os.environ['FIXTURE_ROOT'])
+with (r/'commands.log').open('a') as f:f.write(pathlib.Path(sys.argv[0]).name+' '+' '.join(sys.argv[1:])+'\\n')
+''')
+        self.mock('plutil', '''import sys,pathlib
+app=pathlib.Path(sys.argv[-1]).parent.parent
+print('other.app' if (app/'foreign').exists() else 'dev.vskode.app')
+''')
         self.mock('dnf', '''import os,pathlib,sys
 r=pathlib.Path(os.environ['FIXTURE_ROOT'])
 with (r/'commands.log').open('a') as f:f.write('dnf '+' '.join(sys.argv[1:])+'\\n')
@@ -85,7 +108,10 @@ if args[:2]==['-x','-k']:
 else:
     shutil.copytree(args[0],args[1])
 """)
-        self.mock('codesign', "import os,sys\nsys.exit(1 if os.environ.get('INVALID_SIGNATURE') else 0)\n")
+        self.mock('codesign', '''import os,sys,pathlib
+app=pathlib.Path(sys.argv[-1])
+if os.environ.get('INVALID_SIGNATURE') or ((app/'different-signer').exists() and '-R' in sys.argv):sys.exit(1)
+''')
         self.mock('mv', '''import os,sys,shutil,pathlib
 source,dest=map(pathlib.Path,sys.argv[1:])
 if os.environ.get('FAIL_REPLACEMENT') and source.name=='VSKode.app' and source.parent.name.startswith('.vskode-install.'):sys.exit(1)
@@ -105,7 +131,7 @@ shutil.move(str(source),str(dest))
         (self.payload / 'SHA256SUMS').write_text(''.join(entries))
 
     def run_installer(self, *args):
-        return subprocess.run(['sh', str(INSTALLER), *args], env=self.env, capture_output=True,
+        return subprocess.run(['sh', str(self.installer), *args], env=self.env, capture_output=True,
                               text=True, start_new_session=True)
 
     def run_piped_installer(self, answer):
@@ -116,12 +142,12 @@ shutil.move(str(source),str(dest))
             os.setsid()
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
-        process = subprocess.Popen(['sh'], env=self.env, stdin=subprocess.PIPE,
+        process = subprocess.Popen(['sh','-s','--','--confirm-quit'], env=self.env, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    pass_fds=(slave,), preexec_fn=controlling_terminal)
         os.close(slave)
         try:
-            process.stdin.write(INSTALLER.read_text())
+            process.stdin.write(self.installer.read_text())
             process.stdin.close()
             process.stdin = None
             prompt = b''
@@ -163,9 +189,132 @@ shutil.move(str(source),str(dest))
     def old_app(self):
         self.env.update(TEST_SYSTEM='Darwin', TEST_ARCH='arm64')
         target = self.install_dir / 'VSKode.app'
-        target.mkdir(parents=True)
+        self.stub_app(target)
         (target / 'previous-version').write_text('보존할 기존 앱')
         return target
+
+    def stub_app(self, target):
+        path = target / 'Contents/Resources/app/bin/code'
+        path.parent.mkdir(parents=True)
+        path.write_text('기존 명령')
+        path.chmod(0o755)
+        (target / 'Contents/Info.plist').write_text('기존 앱')
+
+    def default_mac(self):
+        self.env.update(TEST_SYSTEM='Darwin', TEST_ARCH='arm64')
+        for key in ['CODE_OSS_INSTALL_DIR', 'VSKODE_INSTALL_DIR']:
+            self.env.pop(key, None)
+
+    def test_default_install_prefers_existing_home_location(self):
+        target = self.old_app()
+        self.default_mac()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.system / 'VSKode.app').exists())
+        self.assertEqual((self.command_dir / 'code').resolve(), target / 'Contents/Resources/app/bin/code')
+        self.assertNotIn('open ', self.log.read_text())
+
+    def test_system_install_repairs_old_link_without_creating_second_copy(self):
+        self.default_mac()
+        app = self.system / 'VSKode.app'
+        self.stub_app(app)
+        self.command_dir.mkdir()
+        old = self.install_dir / 'VSKode.app/Contents/Resources/app/bin/code'
+        (self.command_dir / 'code').symlink_to(old)
+        self.env.update(APP_RUNNING='1', RUNNING_DIRECTORY=str(self.system), DOCK_CHANGES='1')
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.install_dir / 'VSKode.app').exists())
+        self.assertEqual((self.command_dir / 'code').resolve(), app / 'Contents/Resources/app/bin/code')
+        self.assertIn('killall -u 0 Dock', self.log.read_text())
+        self.assertIn(f'open {app}', self.log.read_text())
+
+    def test_two_copies_relaunch_once_and_keep_backup_and_finder_cli(self):
+        old = self.old_app()
+        self.default_mac()
+        app = self.system / 'VSKode.app'
+        self.stub_app(app)
+        self.command_dir.mkdir()
+        for name in ['code', 'code-oss']:
+            (self.command_dir / name).symlink_to(old / 'Contents/Resources/app/bin/code')
+        self.env.update(APP_RUNNING='1', DOCK_CHANGES='1')
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self.log.read_text()
+        self.assertIn(f'osascript -l JavaScript - {app} {old} 123 456', log)
+        self.assertIn(f'Dock {app} {old}', log)
+        self.assertEqual(log.count('open '), 1)
+        self.assertIn(f'open {app}', log)
+        self.assertFalse(old.exists())
+        backups = list((self.root / 'Library/Application Support/VSKode Backups').glob('*/VSKode.app.backup'))
+        self.assertEqual(len(backups), 1)
+        self.assertTrue((backups[0] / 'previous-version').is_file())
+        finder = self.root / 'Library/Services/Open in VSKode.workflow/Contents/cli'
+        for path in [self.command_dir / 'code', self.command_dir / 'code-oss', finder]:
+            self.assertEqual(path.resolve(), app / 'Contents/Resources/app/bin/code')
+        self.assertEqual(self.run_installer().returncode, 0)
+        self.assertEqual(self.log.read_text().count('open '), 1)
+        self.assertEqual(len(list(backups[0].parent.parent.iterdir())), 1)
+
+    def test_unknown_duplicate_is_never_quit_or_moved(self):
+        old = self.old_app()
+        self.default_mac()
+        app = self.system / 'VSKode.app'
+        self.stub_app(app)
+        (old / 'different-signer').touch()
+        self.env['APP_RUNNING'] = '1'
+        self.assertNotEqual(self.run_installer().returncode, 0)
+        self.assertTrue((old / 'previous-version').exists())
+        self.assertTrue(app.exists())
+        self.assertNotIn('osascript ', self.log.read_text())
+
+    def test_foreign_bundle_with_same_name_is_preserved(self):
+        target = self.old_app()
+        (target / 'foreign').touch()
+        self.assertNotEqual(self.run_installer().returncode, 0)
+        self.assertTrue((target / 'previous-version').exists())
+        self.assertNotIn('osascript ', self.log.read_text())
+
+    def test_isolated_window_is_not_terminated(self):
+        target = self.old_app()
+        self.env.update(APP_RUNNING='1', RUNNING_ARGS='--user-data-dir=/tmp/temporary')
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('별도 프로필', result.stderr)
+        self.assertTrue((target / 'previous-version').exists())
+        self.assertNotIn('osascript ', self.log.read_text())
+
+    def test_failed_update_reopens_restored_application(self):
+        target = self.old_app()
+        self.env.update(APP_RUNNING='1', FAIL_REPLACEMENT='1')
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((target / 'previous-version').is_file())
+        self.assertIn(f'open {target}', self.log.read_text())
+
+    def test_offline_dmg_uses_adjacent_signed_payload_without_network(self):
+        self.default_mac()
+        offline = self.payload / 'Install or Update VSKode.command'
+        offline.write_text(self.installer.read_text())
+        self.env['FAIL_DOWNLOAD'] = '1'
+        result = subprocess.run(['sh', str(offline)], env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('https:', self.log.read_text())
+        self.assertNotIn('attach DMG', self.log.read_text())
+        self.assertNotIn('killall ', self.log.read_text())
+        self.assertTrue((self.system / 'VSKode.app/Contents/Info.plist').exists())
+        self.assertFalse((self.install_dir / 'VSKode.app').exists())
+
+    def test_offline_dmg_with_unexpected_signer_stops_before_quit(self):
+        old = self.old_app()
+        offline = self.payload / 'Install or Update VSKode.command'
+        offline.write_text(self.installer.read_text())
+        (self.payload / 'VSKode.app/different-signer').touch()
+        self.env['APP_RUNNING'] = '1'
+        result = subprocess.run(['sh', str(offline)], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / 'quit-requested').exists())
+        self.assertTrue((old / 'previous-version').is_file())
 
     def test_latest_resolves_one_tag_and_installs_rpm(self):
         result = self.run_installer()
@@ -363,7 +512,8 @@ print('vskode' if '-qp' in sys.argv else os.environ['PREVIOUS_VENDOR'],end='')
         self.env.update(APP_RUNNING='1', OTHER_APP_RUNNING='1')
         result = self.run_piped_installer('y')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('osascript -l JavaScript - 123 456\n', self.log.read_text())
+        self.assertIn(f'osascript -l JavaScript - {target}  123 456\n', self.log.read_text())
+        self.assertIn(f'open {target}\n', self.log.read_text())
         self.assertTrue((target / 'Contents/Info.plist').is_file())
         self.assertFalse((target / 'previous-version').exists())
 
@@ -379,10 +529,10 @@ print('vskode' if '-qp' in sys.argv else os.environ['PREVIOUS_VENDOR'],end='')
                 self.assertNotIn('osascript ', self.log.read_text())
                 self.assertFalse(list(self.install_dir.glob('.vskode-install.*')))
 
-    def test_running_app_without_tty_is_not_closed_or_replaced(self):
+    def test_explicit_quit_confirmation_without_tty_does_not_close_the_app(self):
         target = self.old_app()
         self.env['APP_RUNNING'] = '1'
-        result = self.run_installer('--version', TAG)
+        result = self.run_installer('--version', TAG, '--confirm-quit')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('종료 여부를 확인할 터미널이 없습니다.', result.stderr)
         self.assertTrue((target / 'previous-version').is_file())
@@ -408,7 +558,8 @@ print('vskode' if '-qp' in sys.argv else os.environ['PREVIOUS_VENDOR'],end='')
         self.env['OTHER_APP_RUNNING'] = '1'
         result = self.run_installer('--version', TAG)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn('osascript ', self.log.read_text())
+        self.assertFalse((self.root / 'quit-requested').exists())
+        self.assertNotIn('open ', self.log.read_text())
 
     def test_invalid_download_never_requests_quit(self):
         target = self.old_app()
