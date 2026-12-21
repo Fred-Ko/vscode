@@ -317,6 +317,8 @@ jobs:
           VSKODE_CERTIFICATE_PASSWORD: ${{ secrets.VSKODE_CERTIFICATE_PASSWORD }}
         run: /bin/bash build/fork/sign-macos.sh "$RUNNER_TEMP/payload/VSKode.app"
       - name: 서명된 앱 검증 및 DMG 생성
+        env:
+          RECOVERY_RUN: ${{ inputs.signing_run_id }}
         run: |
           app="$RUNNER_TEMP/payload/VSKode.app"
           verify_app() {
@@ -345,9 +347,18 @@ jobs:
           installer="$mount_dir/Install or Update VSKode.command"
           test -x "$installer"
           cmp scripts/fork/install.sh "$installer"
-          HOME="$test_home" VSKODE_INSTALL_DIR="$test_home/Applications" VSKODE_BIN_DIR="$test_home/bin" "$installer"
-          test "$(readlink "$test_home/bin/code")" = "$test_home/Applications/VSKode.app/Contents/Resources/app/bin/code"
-          verify_app "$test_home/Applications/VSKode.app"
+          verify_app "$mount_dir/VSKode.app"
+          if [ "$(uname -m)" = arm64 ]; then
+            HOME="$test_home" VSKODE_INSTALL_DIR="$test_home/Applications" VSKODE_BIN_DIR="$test_home/bin" "$installer"
+            test "$(readlink "$test_home/bin/code")" = "$test_home/Applications/VSKode.app/Contents/Resources/app/bin/code"
+            verify_app "$test_home/Applications/VSKode.app"
+          else
+            # The ARM64 installer requires Apple Silicon. Recovery artifacts stay unpublished for the native test.
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test -n "$RECOVERY_RUN"
+            sh -n "$installer"
+            echo "Apple Silicon에서 설치와 실행을 검증한 뒤 기존 빌드에 게시하세요." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos-dmg
