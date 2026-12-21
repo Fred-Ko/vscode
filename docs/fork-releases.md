@@ -29,7 +29,23 @@ macOS 설치 경로는 `VSKODE_INSTALL_DIR`, CLI 경로는 `VSKODE_BIN_DIR`로 �
 
 터미널에서 `code .`으로 현재 폴더를 엽니다. macOS에서 다른 앱이 설치 대상의 `code` 명령을 이미 사용하면 설치를 중단하므로 `VSKODE_BIN_DIR`로 빈 경로를 지정합니다. Fedora에서는 다른 RPM이 `/usr/bin/code`를 소유하고 있으면 파일 충돌이 발생할 수 있습니다.
 
-macOS 패키지는 로컬 서명만 적용하며 Apple 공증은 적용하지 않습니다. 처음 실행할 때 macOS의 보안 설정에서 실행 허용이 필요할 수 있습니다. Fedora에서는 RPM 설치를 위해 `sudo` 권한을 요청하며, 기존 RPM 설정의 서명 검사 정책을 변경하지 않습니다.
+macOS 패키지는 VSKode 전용 인증서로 자체 서명하며 Apple 공증은 적용하지 않습니다. 처음 실행할 때 macOS의 보안 설정에서 실행 허용이 필요할 수 있습니다. Fedora에서는 RPM 설치를 위해 `sudo` 권한을 요청하며, 기존 RPM 설정의 서명 검사 정책을 변경하지 않습니다.
+
+## macOS 키체인 접근
+
+이전 임시 서명 버전에서 업데이트하면 macOS가 `VSKode Safe Storage` 접근을 한 번 더 요청할 수 있습니다. 이 저장소에서 받은 VSKode를 실행한 것이 맞는지 확인하고 macOS 창에서 **항상 허용**을 선택합니다. 로그인 키체인 암호는 해당 시스템 창에만 입력합니다. 키체인 항목을 지우거나 모든 앱에 접근을 허용할 필요가 없습니다.
+
+[Electron의 저장소](https://www.electronjs.org/docs/latest/api/safe-storage)는 macOS 키체인을 사용합니다. [macOS의 코드 서명 정책](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)에 따라 이전 임시 서명은 빌드마다 달라지는 코드 해시로 앱을 식별했습니다. 이제 앱 식별자 `dev.vskode.app`과 서명 인증서를 함께 사용하므로 앱 내용이 바뀌어도 같은 앱으로 확인할 수 있습니다. 키체인이 잠겼거나 계정 암호가 바뀐 경우에는 macOS가 별도로 인증을 요청할 수 있습니다.
+
+설치된 앱의 서명과 식별 조건은 다음 명령으로 확인합니다. 다른 위치에 설치한 경우 `app` 경로를 변경합니다.
+
+```sh
+app="$HOME/Applications/VSKode.app"
+codesign --verify --deep --strict "$app"
+codesign -d -r- "$app"
+```
+
+출력의 `designated` 조건에 `identifier "dev.vskode.app"`과 `certificate leaf`가 함께 표시됩니다. 두 릴리스의 이 조건은 동일해야 합니다.
 
 ## 파일을 직접 받아 설치
 
@@ -55,6 +71,13 @@ Open Remote SSH 0.6.2에서는 `remote.SSH.serverVersion`의 기본값인 `match
 
 두 플랫폼이 모두 성공해야 릴리즈를 공개합니다. 파일 업로드와 체크섬 생성이 끝날 때까지 초안 상태를 유지하며, 이미 공개한 같은 태그의 파일은 재실행으로 덮어쓰지 않습니다. 설치 스크립트와 앱 패키지 두 개, 원격 서버 두 개, 체크섬 파일을 함께 배포합니다. 실행 파일에는 빌드 대상 커밋이 기록됩니다.
 
-macOS 앱은 `macos-15-intel`에서 ARM64로 교차 빌드하고 서명과 DMG 무결성을 검사합니다. Linux 빌드는 `ubuntu-24.04` x86_64 러너에서 수행하고 Fedora에서 설치를 검증합니다. Windows, Intel Mac과 Linux ARM64 빌드는 생성하지 않습니다.
+macOS 앱은 `macos-15-intel`에서 ARM64로 교차 빌드합니다. 빌드 단계에서 `build/fork/test-macos-signing.sh`가 임시 인증서와 별도 키체인으로 서로 다른 두 테스트 앱의 접근 권한이 유지되는지 확인합니다. 실제 서명은 빌드와 분리된 `macos-15` 실행기에서 처리하고 서명과 DMG 무결성을 검사합니다. Linux 빌드는 `ubuntu-24.04` x86_64 러너에서 수행하고 Fedora에서 설치를 검증합니다. Windows, Intel Mac과 Linux ARM64 빌드는 생성하지 않습니다.
 
 개별 사용자 프로필의 단축키 설정은 릴리즈에 포함하지 않습니다. 앱에 기본 등록된 터미널 확대·복원과 균등화 명령은 포함됩니다.
+
+
+### macOS 서명 키 관리
+
+- GitHub Actions의 `vskode-macos-signing` 환경은 이 저장소의 `main` 브랜치만 허용합니다. `VSKODE_CERTIFICATE_P12`에는 암호로 보호된 PKCS#12 파일을 Base64로 인코딩한 값이, `VSKODE_CERTIFICATE_PASSWORD`에는 이 파일의 암호가 들어 있습니다. 서명 단계만 두 값을 전달받으며 임시 키체인은 작업이 끝나면 삭제합니다.
+- `build/fork/macos-signing.sha256`에는 공개 인증서의 DER 형식 SHA-256 지문만 보관합니다. 서명 키가 없거나 인증서 지문 또는 앱 식별 조건이 맞지 않으면 릴리스를 중단합니다. 코드 서명 도구가 `certificate leaf`에 표시하는 SHA-1 식별자와 이 SHA-256 지문은 형식이 다릅니다.
+- 키를 잃어버리거나 교체하면 기존 키체인 접근을 다시 승인해야 할 수 있습니다. GitHub 환경의 비밀값은 등록 후 원문을 조회할 수 없습니다. 키를 교체해야 할 때만 두 비밀값과 공개 인증서 지문을 함께 갱신하고 키체인 전환 안내를 릴리스에 포함합니다.
