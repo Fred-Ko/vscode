@@ -10,7 +10,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { FileOperationError, FileOperationResult, type IFileService } from '../../../../../../platform/files/common/files.js';
 import { editSessionHook, manageSessionHook, sessionStartCommand } from '../../browser/agentSessionHooks.js';
-import { getSessionForkCommand, isNewSession, requestedSession, sameSession } from '../../browser/terminalSessionFork.js';
+import { getSessionForkCommand, isNewSession, launchSessionFork, requestedSession, sameSession } from '../../browser/terminalSessionFork.js';
 
 suite('Terminal Agent Session', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -115,6 +115,32 @@ suite('Terminal Agent Session', () => {
 		assert.ok(!isNewSession(session, { ...fork, provider: 'claude' }));
 		assert.ok(!isNewSession(session, { ...fork, pid: session.pid }));
 		assert.ok(!sameSession(session, { ...session, cwd: '/other' }));
+	});
+
+	test('waits for a new PTY before staging the command and submits without Ctrl+C', async () => {
+		const calls: [string, boolean | undefined][] = [];
+		let ready: () => void;
+		const processReady = new Promise<void>(resolve => ready = resolve);
+		const launch = launchSessionFork({
+			processReady, isDisposed: false,
+			async runCommand(command, execute) { calls.push([command, execute]); },
+			async sendText(text, execute) { calls.push([text, execute]); }
+		}, 'codex fork ' + id);
+		await Promise.resolve();
+		assert.strictEqual(calls.length, 0);
+		ready!();
+		await launch;
+		assert.deepStrictEqual(calls, [['codex fork ' + id, false], ['', true]]);
+	});
+
+	test('does not submit a command if the split closes during shell initialization', async () => {
+		const split = {
+			processReady: Promise.resolve(), isDisposed: false,
+			async runCommand() { split.isDisposed = true; },
+			async sendText() { assert.fail('Unexpected terminal input'); }
+		};
+		await launchSessionFork(split, 'claude --resume ' + id + ' --fork-session');
+		assert.ok(split.isDisposed);
 	});
 
 	test('only offers explicit resume UUIDs from the matching CLI for manual confirmation', () => {

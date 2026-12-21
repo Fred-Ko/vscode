@@ -5,6 +5,7 @@
 
 import { isUUID } from '../../../../../base/common/uuid.js';
 import type { ITerminalAgentProcess, ITerminalAgentSession } from '../../../../../platform/terminal/common/terminal.js';
+import type { ITerminalInstance } from '../../../terminal/browser/terminal.js';
 
 /** Only insert a checked, literal UUID into a new terminal. Older remote servers can return a shell type. */
 export function getSessionForkCommand(session: ITerminalAgentSession | ITerminalAgentProcess | undefined): string | undefined {
@@ -37,4 +38,17 @@ export function requestedSession(agent: ITerminalAgentProcess, command: string |
 		: /^claude\s+(?:--resume|-r)\s+(\S+)$/;
 	const requested = pattern.exec(command?.trim() ?? '')?.[1];
 	return requested && isUUID(requested) ? requested : undefined;
+}
+
+/** runCommand(..., true) may send Ctrl+C when detection times out, terminating a shell that is still starting.
+ * Wait for the PTY, let the shell integration stage a bracketed paste, then submit it without resetting input.
+ */
+export async function launchSessionFork(split: Pick<ITerminalInstance, 'processReady' | 'isDisposed' | 'runCommand' | 'sendText'>, command: string): Promise<void> {
+	await split.processReady;
+	if (!split.isDisposed) {
+		await split.runCommand(command, false);
+		if (!split.isDisposed) {
+			await split.sendText('', true);
+		}
+	}
 }

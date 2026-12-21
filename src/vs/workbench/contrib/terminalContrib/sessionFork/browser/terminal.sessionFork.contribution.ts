@@ -26,7 +26,7 @@ import { registerActiveInstanceAction, registerTerminalAction } from '../../../t
 import { TERMINAL_VIEW_ID, TerminalCommandId } from '../../../terminal/common/terminal.js';
 import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey.js';
 import { agentNames, manageSessionHook } from './agentSessionHooks.js';
-import { getSessionForkCommand, isNewSession, requestedSession, sameSession } from './terminalSessionFork.js';
+import { getSessionForkCommand, isNewSession, launchSessionFork, requestedSession, sameSession } from './terminalSessionFork.js';
 
 const category = localize2('agentSessionCategory', "Agent Session");
 for (const [action, id, title] of [
@@ -184,7 +184,7 @@ registerActiveInstanceAction({
 				return;
 			}
 			await services.service.focusInstance(split);
-			await split.runCommand(command, true);
+			await launchSessionFork(split, command);
 			await verifyFork(split, session, notifications);
 		} catch {
 			notifications.warn(localize('forkFailed', "터미널 세션을 복제할 수 없습니다. 터미널 프로세스와 작업 폴더를 확인하세요."));
