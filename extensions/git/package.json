@@ -1141,21 +1141,21 @@
       },
       {
         "command": "git.repositories.openWorktree",
-        "title": "%command.openWorktree2%",
+        "title": "%command.openWorktree%",
         "icon": "$(folder-opened)",
         "category": "Git",
         "enablement": "!operationInProgress"
       },
       {
         "command": "git.repositories.openWorktreeInNewWindow",
-        "title": "%command.openWorktreeInNewWindow2%",
+        "title": "%command.openWorktreeInNewWindow%",
         "icon": "$(folder-opened)",
         "category": "Git",
         "enablement": "!operationInProgress"
       },
       {
         "command": "git.repositories.deleteWorktree",
-        "title": "%command.deleteRef%",
+        "title": "%command.deleteWorktree2%",
         "category": "Git",
         "enablement": "!operationInProgress"
       },
