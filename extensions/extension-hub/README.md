@@ -4,7 +4,7 @@ VSKode 데스크톱에 포함되는 확장 관리자입니다. 사용자가 직�
 
 ## GitHub 저장소 연결
 
-1. 활동 표시줄에서 **Extension Hub**를 열고 **Add Extension Source**를 선택합니다. 명령 팔레트에서 **Extension Hub: Open Extension Hub**를 실행해도 됩니다.
+1. 활동 표시줄에서 **Extension Hub**를 열고 **Add Source**를 선택합니다. 명령 팔레트에서 **Extension Hub: Open Extension Hub**를 실행해도 됩니다.
 2. **GitHub Releases**를 선택합니다. 공개 저장소는 로그인 없이 사용할 수 있습니다. 비공개 저장소는 GitHub 계정으로 로그인하거나 **Add Access Token**으로 해당 저장소의 콘텐츠 읽기 권한이 있는 토큰을 등록합니다.
 3. 목록에서 저장소를 선택하거나 `owner/repository` 또는 HTTPS 주소를 입력합니다. **Stable**은 정식 릴리스만 조회하고 **Include Pre-Releases**는 미리보기 버전도 포함합니다.
 4. 여러 확장이 있으면 원하는 VSIX를 선택합니다. 화면에 표시된 실제 확장 ID, 게시자, 버전, 의존 확장과 파일의 SHA-256을 확인한 다음 설치 방법을 선택합니다.

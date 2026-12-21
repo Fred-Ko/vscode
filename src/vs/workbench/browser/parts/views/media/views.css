@@ -114,6 +114,13 @@
 	max-width: 300px;
 }
 
+/* Keep the Extension Hub message and buttons in one centered column, including in wide views. */
+.monaco-workbench [id="workbench.view.extension.extensionHub"] .pane > .pane-body .welcome-view-content > :is(p, .button-container) {
+	max-width: 300px;
+	text-align: center;
+	text-wrap: balance;
+}
+
 .monaco-workbench .pane > .pane-body .tree-explorer-viewlet-tree-view > .message .button-container > .monaco-button span,
 .monaco-workbench .pane > .pane-body .tree-explorer-viewlet-tree-view > .message .button-container > .monaco-button span {
 	overflow: hidden;

@@ -227,7 +227,7 @@
     "viewsWelcome": [
       {
         "view": "extensionHub.library",
-        "contents": "Choose a GitHub release, marketplace extension or local VSIX to manage.\n[Add Extension Source](command:extensionHub.add)\n[Open Extension Hub](command:extensionHub.open)"
+        "contents": "Choose a GitHub release, marketplace extension or local VSIX to manage.\n[Add Source](command:extensionHub.add)\n[Open Extension Hub](command:extensionHub.open)"
       }
     ],
     "menus": {
