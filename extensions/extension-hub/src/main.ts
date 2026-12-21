@@ -142,17 +142,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			case 'auto':
 				break;
 			case 'uninstall':
-			case 'remove': {
-				if (!item) {
-					return;
-				}
-				const uninstall = command === 'uninstall';
-				const detail = uninstall ? 'Sources will stay registered. Automatic updates will stop.' : 'Installed extensions will be preserved. Cached builds will be removed.';
-				if (await confirm(uninstall ? 'Uninstall extensions?' : 'Stop managing extensions?', `${ids.join('\n')}\n\n${detail}`, uninstall ? 'Uninstall' : 'Stop Managing')) {
-					await manager.remove(ids, uninstall);
+			case 'remove':
+				if (item) {
+					await manager.remove(ids, command === 'uninstall');
 				}
 				return;
-			}
 			default:
 				if (!item) {
 					return;

@@ -123,13 +123,13 @@
       {
         "command": "extensionHub.remove",
         "category": "Extension Hub",
-        "title": "Stop Managing…",
+        "title": "Stop Managing",
         "icon": "$(trash)"
       },
       {
         "command": "extensionHub.uninstall",
         "category": "Extension Hub",
-        "title": "Uninstall…",
+        "title": "Uninstall",
         "icon": "$(trash)"
       },
       {

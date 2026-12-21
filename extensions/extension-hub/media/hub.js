@@ -243,9 +243,9 @@ function details(entry) {
 		actions.append(action('Open Source ↗', 'link', entry, 'link'));
 	}
 	const remove = node('div', undefined, 'actions footer');
-	remove.append(action('Stop Managing…', 'remove', entry));
+	remove.append(action('Stop Managing', 'remove', entry));
 	if (entry.installed) {
-		remove.append(action('Uninstall…', 'uninstall', entry, 'danger'));
+		remove.append(action('Uninstall', 'uninstall', entry, 'danger'));
 	}
 	content.append(actions, remove);
 }
