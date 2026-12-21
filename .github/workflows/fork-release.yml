@@ -33,9 +33,21 @@ jobs:
           sh -n scripts/fork/install.sh
           python3 scripts/fork/test_install.py
 
+  test-macos-signing:
+    name: macOS 키체인 접근 회귀 검증
+    if: github.repository == 'Fred-Ko/vscode'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: build/fork
+      - run: /bin/bash build/fork/test-macos-signing.sh
+
   build:
     name: ${{ matrix.name }} 패키지
-    needs: validate
+    needs: [validate, test-macos-signing]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
@@ -69,9 +81,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: macOS 키체인 접근 회귀 검증
-        if: runner.os == 'macOS'
-        run: /bin/bash build/fork/test-macos-signing.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
