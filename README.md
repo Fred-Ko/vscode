@@ -12,6 +12,14 @@ curl -fsSL https://github.com/Fred-Ko/vscode/releases/latest/download/install.sh
 
 [최신 릴리즈 다운로드](https://github.com/Fred-Ko/vscode/releases/latest) · macOS ARM64용 DMG · Fedora x86_64용 RPM
 
+### 기본 제공 확장
+
+VSKode를 설치하면 **Extension Hub**, **Open Remote - SSH**, **Sort lines**가 함께 설치되고 창을 연 뒤 자동으로 활성화됩니다. 확장 파일을 별도로 받거나 활성화할 필요가 없습니다. 확장 보기의 `@builtin` 필터에서 각 확장을 확인하고 비활성화할 수 있습니다.
+
+- [Extension Hub](extensions/extension-hub/README.md)에서 GitHub 비공개 저장소, Open VSX와 로컬 VSIX를 등록하고 업데이트합니다.
+- 명령 팔레트에서 **Remote-SSH: Connect to Host...**로 SSH 서버에 연결합니다. 처음 연결하는 서버에는 해당 VSKode 버전의 원격 서버 파일이 필요할 수 있습니다.
+- 편집기에서 정렬할 줄을 선택하고 **Sort lines** 명령을 실행합니다.
+
 ## 터미널
 
 ### 선택한 터미널만 크게 보기

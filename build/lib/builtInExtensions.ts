@@ -22,6 +22,8 @@ export interface IExtensionDefinition {
 	sha256: string;
 	repo: string;
 	platforms?: string[];
+	/** Activate the bundled desktop copy after startup, in addition to its own activation events. */
+	activateOnStartup?: boolean;
 	vsix?: string;
 	/**
 	 * Per-target checksums for a platform-specific extension published to a GitHub release.

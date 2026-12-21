@@ -145,6 +145,19 @@ jobs:
           const [client, server, archive] = process.argv.slice(2);
           const app = require(client + '/product.json');
           const remote = require(server + '/product.json');
+          for (const id of ['extension-hub', 'jeanp413.open-remote-ssh', 'Tyriar.sort-lines']) {
+            const folder = client + '/extensions/' + id;
+            const manifest = require(folder + '/package.json');
+            assert.equal(manifest.publisher + '.' + manifest.name, id === 'extension-hub' ? 'vscode.extension-hub' : id);
+            assert.ok(manifest.activationEvents.includes('onStartupFinished'), id);
+            require.resolve(folder + '/' + manifest.main);
+            if (id !== 'extension-hub') {
+              const spec = app.builtInExtensions.find(entry => entry.name === id);
+              assert.equal(manifest.version, spec.version);
+              assert.equal(manifest.__metadata.id, spec.metadata.id);
+              assert.ok(require('node:fs').existsSync(folder + '/LICENSE.txt'));
+            }
+          }
           assert.equal(app.commit, process.env.BUILD_SOURCEVERSION);
           assert.equal(remote.commit, app.commit);
           assert.equal(remote.version, app.version);

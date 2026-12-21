@@ -605,6 +605,9 @@ export function packageMarketplaceExtensionsStream(forWeb: boolean): Stream {
 				.map(extension => {
 					const src = getExtensionStream(extension).pipe(rename(p => p.dirname = `extensions/${p.dirname}`));
 					return updateExtensionPackageJSON(src, (data: any) => {
+						if (!forWeb && extension.activateOnStartup && !data.activationEvents?.includes('onStartupFinished')) {
+							data.activationEvents = [...(data.activationEvents ?? []), 'onStartupFinished'];
+						}
 						delete data.scripts;
 						delete data.dependencies;
 						delete data.devDependencies;
