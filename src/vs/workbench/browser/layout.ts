@@ -923,10 +923,30 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			runtime: layoutRuntimeState,
 		};
 
+		// Chat is the default auxiliary view. A saved Chat session should not override
+		// "Show View by Default" being off, or hide an otherwise visible editor.
+		const defaultAuxiliaryView = this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id;
+		const skipDefaultChat = !this.environmentService.isSessionsWindow && !!defaultAuxiliaryView &&
+			this.configurationService.getValue(WorkbenchLayoutSettings.AUXILIARYBAR_DEFAULT_VISIBILITY) === 'hidden' &&
+			!this.configurationService.getValue(WorkbenchLayoutSettings.AUXILIARYBAR_FORCE_MAXIMIZED);
+		const auxiliaryView = this.storageService.get(AuxiliaryBarPart.activeViewSettingsKey, StorageScope.WORKSPACE, defaultAuxiliaryView);
+		if (skipDefaultChat && auxiliaryView === defaultAuxiliaryView) {
+			this.stateModel.setRuntimeValue(LayoutStateKeys.AUXILIARYBAR_HIDDEN, true);
+			if (this.stateModel.getRuntimeValue(LayoutStateKeys.AUXILIARYBAR_WAS_LAST_MAXIMIZED)) {
+				const previous = this.stateModel.getRuntimeValue(LayoutStateKeys.AUXILIARYBAR_LAST_NON_MAXIMIZED_VISIBILITY);
+				this.stateModel.setRuntimeValue(LayoutStateKeys.AUXILIARYBAR_WAS_LAST_MAXIMIZED, false);
+				this.stateModel.setRuntimeValue(LayoutStateKeys.SIDEBAR_HIDDEN, !previous.sideBarVisible);
+				this.stateModel.setRuntimeValue(LayoutStateKeys.PANEL_HIDDEN, !previous.panelVisible);
+				this.stateModel.setRuntimeValue(LayoutStateKeys.EDITOR_HIDDEN, !previous.editorVisible && (previous.panelVisible || this.isEditorHiddenByChat()));
+			}
+		}
+
 		// Sidebar View Container To Restore
 		if (this.isVisible(Parts.SIDEBAR_PART)) {
 			let viewContainerToRestore = this.storageService.get(SidebarPart.activeViewletSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id);
-			if (
+			if (skipDefaultChat && viewContainerToRestore === defaultAuxiliaryView) {
+				viewContainerToRestore = this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id;
+			} else if (
 				!this.environmentService.isBuilt ||
 				lifecycleService.startupKind === StartupKind.ReloadedWindow ||
 				this.environmentService.isExtensionDevelopment && !this.environmentService.extensionTestsLocationURI
@@ -934,7 +954,7 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 				// allow to restore a non-default viewlet in development mode or when window reloads
 			} else if (
 				viewContainerToRestore !== this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id &&
-				viewContainerToRestore !== this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id
+				viewContainerToRestore !== defaultAuxiliaryView
 			) {
 				// fallback to default viewlet otherwise if the viewlet is not a default viewlet
 				viewContainerToRestore = this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id;
@@ -960,9 +980,8 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 		// Auxiliary View to restore
 		if (this.isVisible(Parts.AUXILIARYBAR_PART)) {
-			const viewContainerToRestore = this.storageService.get(AuxiliaryBarPart.activeViewSettingsKey, StorageScope.WORKSPACE, this.viewDescriptorService.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar)?.id);
-			if (viewContainerToRestore) {
-				this.state.initialization.views.containerToRestore.auxiliaryBar = viewContainerToRestore;
+			if (auxiliaryView) {
+				this.state.initialization.views.containerToRestore.auxiliaryBar = auxiliaryView;
 			} else {
 				this.stateModel.setRuntimeValue(LayoutStateKeys.AUXILIARYBAR_HIDDEN, true);
 			}

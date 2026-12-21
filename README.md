@@ -49,6 +49,8 @@ VSKode를 설치하면 **Extension Hub**, **Open Remote - SSH**, **Sort lines**�
 
 ## 편집기와 탐색기
 
+Chat 사이드바는 새 창이나 폴더를 열 때 자동으로 표시하지 않습니다. 이전에 Chat을 열어 둔 작업 영역도 같은 방식으로 시작합니다. 직접 열어 사용하려면 Chat 명령을 실행합니다. 기본 표시를 다시 켜려면 Chat 보기의 **Show View by Default**를 선택하거나 `workbench.secondarySideBar.defaultVisibility`를 `visible`로 설정합니다.
+
 - **편집기 글자 크기**　포커스가 있는 편집기 그룹에만 적용됩니다.
 - **새 창에서 열기**　탐색기에서 폴더를 우클릭해 별도 창으로 엽니다.
 - **확장 설치**　확장 보기에서 [Open VSX](https://open-vsx.org/)의 확장을 검색하고 설치합니다.
