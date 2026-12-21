@@ -3,6 +3,9 @@ name: 포크 릴리즈
 on:
   push:
     branches: [main]
+    # A workflow-only fix can recover the existing build without creating another app release.
+    paths-ignore:
+      - .github/workflows/fork-release.yml
   pull_request:
     branches: [main]
     paths:
@@ -11,12 +14,17 @@ on:
       - scripts/fork/**
       - docs/fork-releases.md
   workflow_dispatch:
+    inputs:
+      signing_run_id:
+        description: '기존 main 빌드의 실행 ID. 입력하면 Intel Mac에서 DMG 서명과 검증만 수행합니다.'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: fork-release-${{ github.ref }}
+  group: fork-release-${{ github.ref }}${{ inputs.signing_run_id && '-sign-only' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -24,10 +32,39 @@ jobs:
     name: 설치 스크립트 검증
     if: github.repository == 'Fred-Ko/vscode'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 서명 재시도 대상 검증
+        id: source
+        if: inputs.signing_run_id != ''
+        env:
+          RUN_ID: ${{ inputs.signing_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api "$api/actions/runs/$RUN_ID" | jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.event == "push" and .head_branch == "main" and .head_repository.full_name == $repo
+              and .path == ".github/workflows/fork-release.yml") | .head_sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          # Only release workflow repairs are allowed between the original build and signing.
+          gh api "$api/compare/$sha...$GITHUB_SHA" | jq -e '
+            (.status == "ahead" or .status == "identical") and
+            all(.files[]; .filename == ".github/workflows/fork-release.yml" and .status == "modified")' >/dev/null
+          gh api "$api/actions/runs/$RUN_ID/jobs" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name] as $ok |
+            (["설치 스크립트 검증", "macOS 키체인 접근 회귀 검증", "macOS ARM64 패키지", "Fedora x86_64 패키지"] - $ok | length) == 0' >/dev/null
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: 셸 문법과 설치 동작 검증
         run: |
           sh -n scripts/fork/install.sh
@@ -36,7 +73,7 @@ jobs:
   test-macos-signing:
     name: macOS 키체인 접근 회귀 검증
     if: github.repository == 'Fred-Ko/vscode'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +85,7 @@ jobs:
   build:
     name: ${{ matrix.name }} 패키지
     needs: [validate, test-macos-signing]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: inputs.signing_run_id == '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -241,13 +278,20 @@ jobs:
 
   sign-macos:
     name: macOS 앱 서명 및 DMG 검증
-    needs: build
-    if: github.repository == 'Fred-Ko/vscode' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    needs: [validate, test-macos-signing, build]
+    if: >-
+      !cancelled() && github.repository == 'Fred-Ko/vscode' && github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' && needs.validate.result == 'success' &&
+      needs.test-macos-signing.result == 'success' &&
+      (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.signing_run_id != '' && needs.build.result == 'skipped'))
+    runs-on: ${{ inputs.signing_run_id && 'macos-15-intel' || 'macos-15' }}
+    env:
+      SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
     timeout-minutes: 30
     environment: vskode-macos-signing
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -259,11 +303,14 @@ jobs:
         with:
           name: macos-app-for-signing
           path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.signing_run_id || github.run_id }}
       - name: 서명할 릴리스 확인
         run: |
           ditto -x -k "$RUNNER_TEMP/vskode-app.zip" "$RUNNER_TEMP/payload"
           app="$RUNNER_TEMP/payload/VSKode.app"
-          test "$(plutil -extract commit raw "$app/Contents/Resources/app/product.json")" = "$GITHUB_SHA"
+          test "$(plutil -extract commit raw "$app/Contents/Resources/app/product.json")" = "$SOURCE_SHA"
+          lipo -archs "$app/Contents/MacOS/VSKode" | grep -Fx arm64
       - name: VSKode 전용 인증서로 서명
         env:
           VSKODE_CERTIFICATE_P12: ${{ secrets.VSKODE_CERTIFICATE_P12 }}
@@ -272,7 +319,16 @@ jobs:
       - name: 서명된 앱 검증 및 DMG 생성
         run: |
           app="$RUNNER_TEMP/payload/VSKode.app"
-          "$app/Contents/Resources/app/bin/code" --version | grep -Fx "$GITHUB_SHA"
+          verify_app() {
+            local bundle="$1"
+            codesign --verify --deep --strict "$bundle"
+            test "$(plutil -extract commit raw "$bundle/Contents/Resources/app/product.json")" = "$SOURCE_SHA"
+            lipo -archs "$bundle/Contents/MacOS/VSKode" | grep -Fx arm64
+            if [ "$(uname -m)" = arm64 ]; then
+              "$bundle/Contents/Resources/app/bin/code" --version | grep -Fx "$SOURCE_SHA"
+            fi
+          }
+          verify_app "$app"
           mkdir -p release-assets
           dmg_contents=$(mktemp -d)
           trap 'rm -rf "$dmg_contents"' EXIT
@@ -291,7 +347,7 @@ jobs:
           cmp scripts/fork/install.sh "$installer"
           HOME="$test_home" VSKODE_INSTALL_DIR="$test_home/Applications" VSKODE_BIN_DIR="$test_home/bin" "$installer"
           test "$(readlink "$test_home/bin/code")" = "$test_home/Applications/VSKode.app/Contents/Resources/app/bin/code"
-          "$test_home/bin/code" --version | grep -Fx "$GITHUB_SHA"
+          verify_app "$test_home/Applications/VSKode.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos-dmg
@@ -303,7 +359,7 @@ jobs:
   publish:
     name: GitHub Release 게시
     needs: [validate, build, sign-macos]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: inputs.signing_run_id == '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
