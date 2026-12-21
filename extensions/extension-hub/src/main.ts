@@ -182,7 +182,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 						return;
 					}
 					case 'versions': {
-						const versions = await manager.builds(item.source, item.channel, token, item.series, true);
+						const versions = await manager.builds(item.source, item.channel, token, item.series, { history: true });
 						const selected = await chooseVersion(versions, 'Install and Pin a Build');
 						if (selected && await confirm(`Install and pin ${id}?`, `${selected.name}\n${selected.tag}\n${selected.notes ?? ''}`, 'Install & Pin')) {
 							await manager.installVersion(id, selected, token, item.source);
@@ -190,7 +190,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 						return;
 					}
 					case 'notes': {
-						const versions = await manager.builds(item.source, item.channel, token, item.series, true);
+						const versions = await manager.builds(item.source, item.channel, token, item.series, { history: true });
 						const document = await vscode.workspace.openTextDocument({ language: 'plaintext', content: versions.map(v =>
 							`${v.name} · ${v.tag}\n${v.notes ?? 'No release notes.'}`).join('\n\n') });
 						await vscode.window.showTextDocument(document, { preview: true });

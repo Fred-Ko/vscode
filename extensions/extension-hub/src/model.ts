@@ -35,6 +35,7 @@ export interface Build {
 
 /** URLs (including signed redirects) are never part of saved build metadata. */
 export interface Candidate extends Build {
+	fileVersion?: string;
 	asset: string;
 	series: string;
 	platform: string;
@@ -105,19 +106,32 @@ export function secureUrl(value: string): URL {
 }
 
 export function repositoryName(input: string, host = 'github.com'): string {
+	return repositoryInput(input, host).repository;
+}
+
+export function repositoryInput(input: string, host = 'github.com'): { repository: string; tag?: string } {
 	let value = input.trim();
+	let tag: string | undefined;
 	if (value.includes('://')) {
 		const url = secureUrl(value);
 		if (url.host !== host || url.search) {
 			throw new Error(`Enter a repository on ${host}.`);
 		}
-		value = url.pathname.slice(1);
+		value = url.pathname.slice(1).replace(/\/$/, '');
+		const release = /^([^/]+\/[^/]+)\/releases\/tag\/(.+)$/.exec(value);
+		if (release) {
+			value = release[1];
+			tag = decodeURIComponent(release[2]);
+			if (/[\s\x00-\x1f\\?#]/.test(tag) || tag.split('/').some(part => !part || part === '.' || part === '..')) {
+				throw new Error('Invalid release tag.');
+			}
+		}
 	}
 	value = value.replace(/\/$/, '').replace(/\.git$/, '');
 	if (!/^[\w-]+\/[\w.-]+$/.test(value) || /^\.+$/.test(value.split('/')[1])) {
-		throw new Error('Enter owner/repository or the repository HTTPS URL.');
+		throw new Error('Enter owner/repository, a repository URL or a release URL.');
 	}
-	return value;
+	return { repository: value, tag };
 }
 
 export function sourceLabel(source: Source): string {

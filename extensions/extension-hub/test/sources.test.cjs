@@ -9,7 +9,7 @@ const { readFile, writeFile, mkdir } = require('node:fs/promises');
 const { join } = require('node:path');
 const { Sources, releaseAssets } = require('../out/sources');
 const { HttpClient } = require('../out/network');
-const { selectBuilds, assetName, repositoryName, parseSource, githubApi, sha256, errorMessage, secureUrl } = require('../out/model');
+const { selectBuilds, assetName, repositoryName, repositoryInput, parseSource, githubApi, sha256, errorMessage, secureUrl } = require('../out/model');
 const { fixture, token, makeVsix, install, id } = require('./fixtures.cjs');
 
 const source = { kind: 'github', api: githubApi, repository: 'owner/repo', auth: 'token' };
@@ -130,4 +130,79 @@ test('rate limited hosts are backed off and HTTP redirects to non-HTTPS fail clo
 	await assert.rejects(client.json('https://limit.example.com', token), /Rate limit/);
 	assert.equal(calls, 1);
 	await assert.rejects(client.json('https://redirect.example.com', token), /HTTPS/);
+});
+
+test('a release URL selects the requested tag once and continues tracking stable rebuilds', async t => {
+	const f = await fixture(t);
+	const { repository, tag } = repositoryInput('https://github.com/owner/repo/releases/tag/v0.1.2-build.1');
+	assert.equal(repository, source.repository);
+	assert.equal(tag, 'v0.1.2-build.1');
+	const first = { ...release('hub-test', '0.1.2-build.1', 1), tag_name: tag };
+	const second = { ...release('hub-test', '0.1.2-build.2', 2), tag_name: 'v0.1.2-build.2' };
+	const calls = [];
+	await f.make('0.1.2');
+	const original = await readFile(f.source.path);
+	await f.make('0.1.2', {}, 'second build');
+	const rebuilt = await readFile(f.source.path);
+	first.assets[0].digest = 'sha256:' + sha256(original);
+	second.assets[0].digest = 'sha256:' + sha256(rebuilt);
+	t.mock.method(globalThis, 'fetch', async (url, init) => {
+		assert.equal(init.headers.Authorization, 'Bearer test-token');
+		calls.push(url.pathname);
+		switch (url.pathname) {
+			case '/repos/owner/repo/releases/tags/v0.1.2-build.1': return Response.json(first);
+			case '/repos/owner/repo/releases': return Response.json([second, first]);
+			case '/repos/owner/repo/releases/assets/101': return new Response(original);
+			case '/repos/owner/repo/releases/assets/102': return new Response(rebuilt);
+			default: throw new Error('Unexpected request.');
+		}
+	});
+	f.manager.sources = new Sources(new HttpClient(), async () => 'test-token', f.editor.version, 'darwin-arm64');
+	const [candidate] = await f.manager.builds(source, 'stable', token, undefined, { tag });
+	assert.equal(candidate.version, '0.1.2');
+	await f.manager.register(source, candidate, 'stable', token, install);
+	assert.equal(f.manager.entry(id).current.tag, tag);
+	assert.deepEqual(f.manager.entry(id).source, source);
+	await f.run('auto');
+	await f.run('auto');
+	assert.deepEqual(f.history, ['0.1.2', '0.1.2']);
+	assert.equal(f.manager.entry(id).current.hash, sha256(rebuilt));
+	assert.equal(f.manager.entry(id).current.tag, second.tag_name);
+	assert.equal(calls.filter(call => call.includes('/tags/')).length, 1);
+});
+
+test('release build labels keep version, prerelease and URL checks intact', async t => {
+	const f = await fixture(t);
+	const stable = release('hub-test', '0.1.2-build.1', 1);
+	const [candidate] = releaseAssets(source, [stable]);
+	assert.equal(selectBuilds(releaseAssets(source, [{ ...stable, prerelease: true }]), 'stable', 'linux-x64').length, 0);
+	assert.equal(selectBuilds(releaseAssets(source, [release('hub-test', '0.1.2-beta.1')]), 'stable', 'linux-x64').length, 0);
+	t.mock.method(f.manager.sources, 'download', async (_source, _build, destination) => writeFile(destination, await readFile(f.source.path)));
+	await f.make('0.1.3');
+	await assert.rejects(f.manager.register(source, candidate, 'stable', token, install), /version mismatch/);
+	await f.make('0.1.2-build.1');
+	await assert.rejects(f.manager.register(source, candidate, 'stable', token, install), /pre-release/);
+	assert.deepEqual(f.history, []);
+	await f.manager.register(source, candidate, 'preview', token, install);
+	assert.equal(f.manager.entry(id).current.version, '0.1.2-build.1');
+	assert.equal(repositoryInput('https://github.com/owner/repo/releases/tag/rel%2Fv1').tag, 'rel/v1');
+	for (const url of ['https://different.example.org/owner/repo/releases/tag/v1', 'https://github.com/owner/repo/releases/tag/', 'https://github.com/owner/repo/releases/tag/v1?token=secret', 'https://github.com/owner/repo/releases/tag/v1%2F..%2Fsecret']) {
+		assert.throws(() => repositoryInput(url));
+	}
+});
+
+test('tag lookup rejects unrelated releases and explains a preview-only result', async t => {
+	const f = await fixture(t);
+	const tag = 'rel/v1';
+	const item = release('hub-test', '1.0.0', 1, true);
+	t.mock.method(globalThis, 'fetch', async url => {
+		assert.equal(url.pathname, '/repos/owner/repo/releases/tags/rel%2Fv1');
+		return Response.json(item);
+	});
+	f.manager.sources = new Sources(new HttpClient(), async () => 'test-token', f.editor.version, 'darwin-arm64');
+	const lookup = channel => f.manager.builds(source, channel, token, undefined, { tag });
+	await assert.rejects(lookup('stable'), /does not match/);
+	item.tag_name = tag;
+	await assert.rejects(lookup('stable'), /Include Pre-Releases/);
+	assert.equal((await lookup('preview'))[0].tag, tag);
 });

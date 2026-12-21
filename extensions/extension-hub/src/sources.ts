@@ -11,6 +11,11 @@ import { assetName, githubApi, maxPackageSize, secureUrl, sha256, type Candidate
 import { HttpClient } from './network';
 import { checkCancelled, fileHash, inspectVsix } from './vsix';
 
+export interface ReleaseQuery {
+	history?: boolean;
+	tag?: string;
+}
+
 interface Release {
 	id: number;
 	tag_name: string;
@@ -60,12 +65,15 @@ export function releaseAssets(source: GitSource, releases: Release[]): Candidate
 			if (asset.digest && !digest) {
 				throw new Error('Unsupported release checksum.');
 			}
+			// A -build.N suffix can identify a published artifact without changing the VSIX version.
+			const build = /^(\d+\.\d+\.\d+)-build\.\d+$/.exec(parsed.version);
 			const key = sha256([source.api, source.repository, release.id, asset.id, asset.updated_at, digest].join('|'));
 			const url = source.kind === 'github'
 				? `${source.api}/repos/${source.repository}/releases/assets/${asset.id}`
 				: secureUrl(asset.browser_download_url).href;
 			builds.push({
 				...parsed, key, digest, name: asset.name, asset: url,
+				version: build?.[1] ?? parsed.version, fileVersion: build ? parsed.version : undefined,
 				date: Date.parse(asset.updated_at || release.published_at) || 0,
 				tag: release.tag_name, preview: !!release.prerelease, notes: release.body?.slice(0, 12000)
 			});
@@ -126,12 +134,20 @@ export class Sources {
 		);
 	}
 
-	async list(source: Source, token: CancellationToken, history = false): Promise<Candidate[]> {
+	async list(source: Source, token: CancellationToken, { history, tag }: ReleaseQuery = {}): Promise<Candidate[]> {
 		checkCancelled(token);
 		switch (source.kind) {
 			case 'github':
 			case 'forgejo': {
 				const authorization = await this.authorization(source);
+				if (tag) {
+					const url = `${source.api}/repos/${source.repository}/releases/tags/${encodeURIComponent(tag)}`;
+					const release = await this.client.json<Release>(url, token, { authorization, accept: 'application/json' });
+					if (release.tag_name !== tag) {
+						throw new Error('The requested release tag does not match the response.');
+					}
+					return releaseAssets(source, [release]);
+				}
 				const items: Candidate[] = [];
 				const count = source.kind === 'forgejo' ? 50 : 100;
 				for (let page = 1; page <= (history ? 10 : 1); page++) {

@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { legacySources, type ImportRow } from './legacy';
 import { Accounts } from './accounts';
 import { Manager } from './manager';
-import { githubApi, parseSource, repositoryName, secureUrl, sourceKey, sourceLabel, validId, type Candidate, type Channel, type Entry, type GitSource, type Source } from './model';
+import { githubApi, parseSource, repositoryInput, secureUrl, sourceKey, sourceLabel, validId, type Candidate, type Channel, type Entry, type GitSource, type Source } from './model';
 import { checkCancelled } from './vsix';
 
 function input(title: string, prompt: string, value?: string): Thenable<string | undefined> {
@@ -29,6 +29,9 @@ export async function chooseVersion(builds: Candidate[], title: string): Promise
 	return choice?.build;
 }
 
+// A pasted tag selects the first download. Later checks use the repository's release channel.
+type SourceSelection = { source: Source; tag?: string };
+
 export class RegistrationUI {
 	constructor(private readonly manager: Manager, private readonly accounts: Accounts) { }
 
@@ -47,7 +50,7 @@ export class RegistrationUI {
 		}
 	}
 
-	private async pickSource(token: vscode.CancellationToken, previous?: Source, preset?: string): Promise<Source | undefined> {
+	private async pickSource(token: vscode.CancellationToken, previous?: Source, preset?: string): Promise<SourceSelection | undefined> {
 		const options = [
 			{ label: '$(github) GitHub Releases', description: 'Public or private repository', value: 'github' },
 			{ label: '$(extensions) Open VSX', description: 'Extension ID', value: 'openvsx' },
@@ -72,11 +75,11 @@ export class RegistrationUI {
 			if (selected?.[0] && selected[0].scheme !== 'file') {
 				throw new Error('Select a local path from a desktop window.');
 			}
-			return selected?.[0] && { kind, path: selected[0].fsPath };
+			return selected?.[0] && { source: { kind, path: selected[0].fsPath } };
 		}
 		if (kind === 'url') {
 			const url = await input('Direct VSIX URL', 'Permanent .vsix link with ETag or Last-Modified support', previous?.kind === 'url' ? previous.url : undefined);
-			return url ? parseSource({ kind, url: url.trim() }) : undefined;
+			return url ? { source: parseSource({ kind, url: url.trim() }) } : undefined;
 		}
 		let api = githubApi;
 		if (kind !== 'github' && kind !== 'openvsx') {
@@ -97,7 +100,7 @@ export class RegistrationUI {
 			if (!id) {
 				return undefined;
 			}
-			return kind === 'openvsx' ? { kind, id: validId(id.trim()) } : { kind, api, id: validId(id.trim()) };
+			return { source: kind === 'openvsx' ? { kind, id: validId(id.trim()) } : { kind, api, id: validId(id.trim()) } };
 		}
 		const auth = await this.accounts.choose(api);
 		if (!auth) {
@@ -112,20 +115,22 @@ export class RegistrationUI {
 			}
 			browse = mode === 'Browse Repositories';
 		}
-		const repository = browse ? await this.browse(source, token) : await input('Repository', 'owner/repository or HTTPS URL',
+		const repository = browse ? await this.browse(source, token) : await input('Repository', 'owner/repository, repository URL or release URL',
 			previous && 'repository' in previous ? previous.repository : undefined);
 		if (!repository) {
 			return undefined;
 		}
-		source.repository = repositoryName(repository, api === githubApi ? 'github.com' : new URL(api).host);
-		return source;
+		const ref = repositoryInput(repository, api === githubApi ? 'github.com' : new URL(api).host);
+		source.repository = ref.repository;
+		return { source, tag: ref.tag };
 	}
 
-	async add(token: vscode.CancellationToken, previous?: Entry, imported?: ImportRow, preset?: string): Promise<void> {
-		const source = imported?.source ?? await this.pickSource(token, previous?.source, preset);
-		if (!source) {
+	async add(token: vscode.CancellationToken, previous?: Entry, imported?: ImportRow & SourceSelection, preset?: string): Promise<void> {
+		const selection = imported ?? await this.pickSource(token, previous?.source, preset);
+		if (!selection) {
 			return;
 		}
+		const { source, tag } = selection;
 		let channel: Channel = imported?.channel ?? 'stable';
 		if (!imported && source.kind !== 'file') {
 			const selected = await vscode.window.showQuickPick(['Stable', 'Include Pre-Releases'], { title: 'Release Channel' });
@@ -137,7 +142,7 @@ export class RegistrationUI {
 		if (source.kind === 'file') {
 			channel = 'preview';
 		}
-		let builds = await this.manager.builds(source, channel, token, imported?.series, !!imported?.version);
+		let builds = await this.manager.builds(source, channel, token, imported?.series, { tag, history: !!imported?.version });
 		if (imported?.version) {
 			builds = builds.filter(build => build.version === imported.version);
 			if (!builds.length) {
@@ -208,11 +213,12 @@ export class RegistrationUI {
 				});
 			}
 		}
-		const source = await this.pickSource(token);
-		if (!source) {
+		const selection = await this.pickSource(token);
+		if (!selection) {
 			return;
 		}
-		const builds = await this.manager.builds(source, item.channel, token);
+		const { source, tag } = selection;
+		const builds = await this.manager.builds(source, item.channel, token, undefined, { tag });
 		const latest = builds.filter((build, i) => builds.findIndex(other => other.series === build.series) === i);
 		const chosen = latest.length === 1 ? latest[0] : await chooseVersion(latest, 'Choose Fallback Package');
 		if (chosen) {
@@ -243,9 +249,9 @@ export class RegistrationUI {
 			if (!option) {
 				return;
 			}
-			const source: Source | undefined = option === 'Open VSX' ? { kind: 'openvsx', id } : await this.pickSource(token);
-			if (source) {
-				await this.add(token, undefined, { source, id, groups: [] });
+			const selection: SourceSelection | undefined = option === 'Open VSX' ? { source: { kind: 'openvsx', id } } : await this.pickSource(token);
+			if (selection) {
+				await this.add(token, undefined, { ...selection, id, groups: [] });
 			}
 		}
 	}

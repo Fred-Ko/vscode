@@ -6,7 +6,7 @@
 import * as semver from 'semver';
 import type { CancellationToken } from 'vscode';
 import { buildOnly, canAutoUpdate, errorMessage, hasUpdate, selectBuilds, sourceKey, type Candidate, type Channel, type Entry, type InstalledBuild, type PackageInfo, type Source } from './model';
-import { Sources } from './sources';
+import { Sources, type ReleaseQuery } from './sources';
 import { Storage } from './storage';
 import { checkCancelled, fileHash, inspectVsix, verifyPackage } from './vsix';
 
@@ -65,8 +65,12 @@ export class Manager {
 		await this.storage.write(async () => change(this.entry(id)));
 	}
 
-	async builds(source: Source, channel: Channel, token: CancellationToken, series?: string, history = false): Promise<Candidate[]> {
-		const builds = selectBuilds(await this.sources.list(source, token, history), channel, this.sources.platform, series);
+	async builds(source: Source, channel: Channel, token: CancellationToken, series?: string, query?: ReleaseQuery): Promise<Candidate[]> {
+		const listing = await this.sources.list(source, token, query);
+		const builds = selectBuilds(listing, channel, this.sources.platform, series);
+		if (!builds.length && channel === 'stable' && selectBuilds(listing, 'preview', this.sources.platform, series).length) {
+			throw new Error('Only pre-release builds are available. Choose Include Pre-Releases to see them.');
+		}
 		if (!builds.length) {
 			throw new Error(`No compatible ${channel === 'stable' ? 'stable ' : ''}VSIX found for ${this.sources.platform}.`);
 		}
@@ -82,7 +86,8 @@ export class Manager {
 				throw new Error('VSIX checksum mismatch. Installation stopped.');
 			}
 			const info = await inspectVsix(file, this.editor.version, this.sources.platform, token);
-			verifyPackage(info, expectedId ?? ('id' in source ? source.id : undefined), candidate.version);
+			const version = candidate.fileVersion === info.version ? candidate.fileVersion : candidate.version;
+			verifyPackage(info, expectedId ?? ('id' in source ? source.id : undefined), version);
 			if (channel === 'stable' && (candidate.preview || semver.prerelease(info.version))) {
 				throw new Error('The package contains a pre-release version. Choose Include Pre-Releases to install it.');
 			}
@@ -238,7 +243,7 @@ export class Manager {
 		token: CancellationToken, result: Summary, prepared?: Prepared): Promise<void> {
 		const id = item.info.id;
 		const previous = item.latest;
-		if (!candidate.version && previous?.key === candidate.key) {
+		if ((!candidate.version || candidate.fileVersion) && previous?.key === candidate.key) {
 			candidate.version = previous.version;
 		}
 		if (!candidate.version && !prepared) {
