@@ -51,6 +51,8 @@ async function fixture(t, overrides = {}) {
 	const history = [];
 	const editor = {
 		version: '1.152.0',
+		refresh: async () => {},
+		runtime: () => ({}),
 		installed: key => versions.get(key),
 		install: async file => {
 			const pkg = await inspectVsix(file, editor.version, platformName(), token);

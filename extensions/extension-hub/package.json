@@ -16,7 +16,8 @@
     "ui"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:extensionHub.dashboard"
   ],
   "capabilities": {
     "virtualWorkspaces": true,

@@ -5,7 +5,8 @@
 
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
-import { Manager, type Editor } from './manager';
+import { DesktopEditor } from './desktopEditor';
+import { Manager, type RuntimeState } from './manager';
 import { errorMessage, hasUpdate, platformName, sourceLabel, sourceUrl } from './model';
 import { HttpClient } from './network';
 import { chooseVersion, groups, RegistrationUI } from './registration';
@@ -22,35 +23,10 @@ function confirm(message: string, detail: string, action: string): Thenable<stri
 	return vscode.window.showWarningMessage(message, { modal: true, detail }, action);
 }
 
-class DesktopEditor implements Editor {
-	readonly version = vscode.version;
-	constructor(private readonly output: vscode.OutputChannel) { }
-
-	installed(id: string): string | undefined {
-		return vscode.extensions.getExtension(id)?.packageJSON.version;
-	}
-
-	async install(file: string): Promise<void> {
-		await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file));
-	}
-
-	async uninstall(id: string): Promise<void> {
-		await vscode.commands.executeCommand('workbench.extensions.uninstallExtension', id);
-	}
-
-	log(message: string): void {
-		this.output.appendLine(`${new Date().toISOString()}  ${message}`);
-	}
-
-	keepVersions(): number {
-		return setting('cacheVersions', 3);
-	}
-}
-
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
 	const output = vscode.window.createOutputChannel('Extension Hub');
 	const accounts = new Accounts(context.secrets);
-	const editor = new DesktopEditor(output);
+	const editor = new DesktopEditor(vscode, output);
 	const storage = new Storage(context.globalStorageUri.fsPath);
 	let onProgress: ((message: string) => void) | undefined;
 	const client = new HttpClient(message => onProgress?.(message), () => setting('requestIntervalMs', 0));
@@ -61,6 +37,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const views = new HubViews(manager, context.extensionUri, (command, ids) => void execute(command, ids), files => execute('drop', [], false, files));
 	let timer: NodeJS.Timeout | undefined;
 	let running = false;
+
+	async function reload(): Promise<void> {
+		await storage.reload();
+		await editor.refresh(storage.state.entries.map(entry => entry.info.id));
+	}
+
+	async function applyChanges(action: RuntimeState['action'], id: string): Promise<void> {
+		if (running || vscode.env.remoteName) {
+			return;
+		}
+		if (action === 'Reload Window') {
+			await vscode.commands.executeCommand('workbench.action.reloadWindow');
+		} else if (action === 'Restart Extensions') {
+			const reopen = views.closeForRestart();
+			await vscode.commands.executeCommand('_extensionHub.restartExtensions', reopen ? id : undefined);
+		}
+	}
+
+	function notifyChanges(background: boolean): void {
+		const ids = [...manager.changed].filter(id => editor.runtime(id).action);
+		manager.changed.clear();
+		if (!ids.length || (!background && views.visible) || (background && !setting('notifications', true))) {
+			return;
+		}
+		const action = ids.some(id => editor.runtime(id).action === 'Reload Window') ? 'Reload Window' : 'Restart Extensions';
+		const subject = ids.length === 1 ? ids[0] : `${ids.length} extensions`;
+		const message = `Extension Hub · Changes to ${subject} are saved. ${action === 'Reload Window' ? 'Reload the window' : 'Restart extensions'} to apply them in this window.`;
+		void vscode.window.showInformationMessage(message, action).then(choice => {
+			if (choice && ids.some(id => editor.runtime(id).action === action)) {
+				void applyChanges(action, ids.length === 1 ? ids[0] : '').catch(error => failure(error, false));
+			}
+		});
+	}
 
 	function failure(error: unknown, background: boolean): void {
 		const message = errorMessage(error);
@@ -121,7 +130,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				}
 				const picked = await vscode.window.showQuickPick(available.map(e => ({
 					label: e.info.id, description: sourceLabel(e.source)
-				})), { canPickMany: true, title: 'Install Missing Extensions', placeHolder: 'Select extensions to reinstall. Disabled extensions may also appear here.' });
+				})), { canPickMany: true, title: 'Install Missing Extensions', placeHolder: 'Select extensions to reinstall.' });
 				if (!picked?.length) {
 					return;
 				}
@@ -154,12 +163,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				switch (command) {
 					case 'fallback': return registration.fallback(item, token);
 					case 'reinstall':
-						if (!item.paused && !item.pinned) {
+						if (item.paused) {
+							return;
+						}
+						if (item.current) {
+							if (await confirm(`Reinstall ${id}?`, `${item.current.name} · ${item.current.tag}\nSHA-256: ${item.current.hash}`, 'Reinstall')) {
+								await manager.reinstall(id, item.current.hash, token);
+							}
+						} else {
 							await registration.add(token, item, { source: item.source, groups: item.groups, id, series: item.series, channel: item.channel });
 						}
 						return;
 					case 'autoUpdate':
-						if (!item.current) {
+						if (!item.current || !installed) {
 							void vscode.window.showInformationMessage('Install a verified build from this source before enabling automatic updates.');
 							return;
 						}
@@ -226,6 +242,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		const cutoff = background ? checkCutoff(Date.now()) : undefined;
 		const result = await manager.run(command, token, report, ids.length ? ids : undefined, cutoff);
 		const pending = storage.state.entries.filter(e => hasUpdate(e, editor.installed(e.info.id))).length;
+		if (!result.failed && [...manager.changed].some(id => editor.runtime(id).action)) {
+			return;
+		}
 		if (!background || (setting('notifications', true) && (result.available || result.changed || result.failed))) {
 			const message = `Extension Hub · Installed: ${result.changed} · Updates: ${pending} · Failed: ${result.failed}`;
 			void vscode.window.showInformationMessage(message, 'Open Extension Hub').then(choice => {
@@ -242,7 +261,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		}
 		try {
 			switch (command) {
-				case 'open': return views.open('library', ids[0]);
+				case 'open':
+					if (!running) {
+						await reload();
+						views.refresh();
+					}
+					return views.open('library', ids[0]);
+				case 'applyChanges':
+					if (ids[0] && !running) {
+						await editor.refresh(ids);
+						return await applyChanges(editor.runtime(ids[0]).action, ids[0]);
+					}
+					return;
 				case 'history': return views.open('activity');
 				case 'search': return await views.search();
 				case 'log': return output.show();
@@ -282,7 +312,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			const cancellation = new vscode.CancellationTokenSource();
 			const cancel = lifetime.token.onCancellationRequested(() => cancellation.cancel());
 			try {
-				await storage.reload();
+				await reload();
 				if (background && (!storage.state.entries.some(e => !e.paused) || vscode.env.remoteName || !due())) {
 					return;
 				}
@@ -314,6 +344,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				if (!lifetime.token.isCancellationRequested) {
 					await storage.reload();
 					views.refresh('');
+					notifyChanges(background);
 				}
 			}
 		} catch (error) {
@@ -357,14 +388,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		tick();
 	}
 
-	context.subscriptions.push(output, views, { dispose() {
+	context.subscriptions.push(output, views, vscode.window.registerWebviewPanelSerializer('extensionHub.dashboard', {
+		async deserializeWebviewPanel(panel) {
+			views.restore(panel);
+		}
+	}), { dispose() {
 		clearInterval(timer);
 		lifetime.cancel();
 		lifetime.dispose();
 	} });
 	for (const { command } of context.extension.packageJSON.contributes.commands as { command: string }[]) {
 		const key = command.slice('extensionHub.'.length);
-		context.subscriptions.push(vscode.commands.registerCommand(command, (item?: HubItem, selection?: HubItem[]) => {
+		context.subscriptions.push(vscode.commands.registerCommand(command, (item?: HubItem | string, selection?: HubItem[]) => {
+			if (key === 'open' && typeof item === 'string') {
+				return execute(key, item ? [item] : []);
+			}
 			const values = item instanceof HubItem ? [item] : [];
 			if (Array.isArray(selection) && ['install', 'update', 'uninstall', 'remove'].includes(key)) {
 				values.push(...selection.filter(row => row instanceof HubItem));
@@ -372,10 +410,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			return execute(key, [...new Set(values.map(row => row.extensionId))]);
 		}));
 	}
-	context.subscriptions.push(vscode.extensions.onDidChange(() => views.refresh()),
+	function refresh(): void {
+		if (!running) {
+			void reload().then(() => views.refresh(), error => failure(error, true));
+		}
+	}
+
+	context.subscriptions.push(vscode.extensions.onDidChange(refresh),
 		vscode.window.onDidChangeWindowState(state => {
-			if (state.focused && !running) {
-				void storage.reload().then(() => views.refresh(), error => failure(error, true));
+			if (state.focused) {
+				refresh();
 			}
 		}),
 		vscode.workspace.onDidChangeConfiguration(event => {
@@ -385,7 +429,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			}
 		}));
 	try {
-		await storage.reload();
+		await reload();
 		views.refresh();
 		schedule();
 	} catch (error) {

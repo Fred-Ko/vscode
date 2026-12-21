@@ -82,7 +82,7 @@ function headline(entry) {
 	const title = node('div', undefined, 'heading');
 	const info = entry.info;
 	const extension = action(info.title, 'details', entry, 'link title');
-	const version = entry.installed ? `v${entry.installed}` : entry.inactive ? 'Disabled or removed' : 'Available';
+	const version = entry.installed ? `v${entry.installed}${entry.runtime.disabled ? ' · Disabled' : ''}` : entry.inactive || entry.removed ? 'Not installed' : 'Available';
 	const available = entry.installed === entry.latest?.version ? 'new build' : `v${entry.latest?.version}`;
 	title.append(extension, node('span', entry.update ? `${version} → ${available}` : version, entry.update ? 'new' : 'muted'));
 	return title;
@@ -92,14 +92,11 @@ function primary(entry) {
 	if (entry.paused) {
 		return action('Resume', 'toggleSource', entry);
 	}
-	if (entry.inactive) {
-		return action('Manage', 'manage', entry);
-	}
 	if (!entry.installed) {
-		return action('Install', 'install', entry, 'primary');
+		return action('Install', 'install', entry, entry.runtime.action ? undefined : 'primary');
 	}
 	if (entry.update) {
-		return action('Update', 'update', entry, 'primary');
+		return action('Update', 'update', entry, entry.runtime.action ? undefined : 'primary');
 	}
 	return action('Manage', 'manage', entry);
 }
@@ -114,7 +111,7 @@ function row(entry) {
 		body.append(node('p', entry.error, 'error'));
 	}
 	const operations = node('div', undefined, 'actions');
-	operations.append(primary(entry), action('Details', 'details', entry));
+	operations.append(entry.runtime.action ? action(entry.runtime.action, 'applyChanges', entry, 'primary') : primary(entry), action('Details', 'details', entry));
 	el.append(icon(entry), body, operations);
 	content.append(el);
 }
@@ -193,14 +190,22 @@ function details(entry) {
 	intro.append(icon(entry), body);
 	content.append(intro);
 	const buttons = node('div', undefined, 'actions');
+	if (entry.runtime.action) {
+		const pending = entry.runtime.action === 'Reload Window'
+			? 'This window is still using the previous build. Reload to apply the new files.'
+			: `This window is still using v${entry.runtime.loaded}. Restart extensions to apply the change.`;
+		content.append(node('p', pending, 'new'));
+		buttons.append(action(entry.runtime.action, 'applyChanges', entry, 'primary'));
+	}
 	buttons.append(primary(entry));
 	if (!entry.paused) {
 		buttons.append(action('Choose Version…', 'versions', entry), action('Release Notes', 'notes', entry));
 	}
-	if (!entry.paused && !entry.pinned && (entry.inactive || entry.installed)) {
-		buttons.append(action(entry.current ? 'Reinstall…' : 'Install from Source…', 'reinstall', entry));
+	if (!entry.paused && (entry.current || entry.installed)) {
+		const label = !entry.current ? 'Install from Source…' : entry.installed ? 'Reinstall…' : 'Reinstall Cached Build…';
+		buttons.append(action(label, 'reinstall', entry));
 	}
-	if (entry.update || entry.paused || (!entry.installed && !entry.inactive)) {
+	if (entry.update || entry.paused) {
 		buttons.append(action('Manage in Extensions', 'manage', entry, 'link'));
 	}
 	content.append(buttons);
@@ -209,12 +214,13 @@ function details(entry) {
 	}
 	content.append(node('h3', 'Builds'));
 	properties([
-		['Installed', entry.installed ?? 'Not installed or disabled'],
+		['Installed', entry.installed ?? 'Not installed'],
+		['Status', entry.runtime.disabled ? 'Disabled' : entry.runtime.action],
 		['Latest', entry.latest && (entry.latest.version === entry.latest.tag ? entry.latest.version : `${entry.latest.version} · ${entry.latest.tag}`)],
 		['New build', entry.update && entry.latest.version === entry.installed ? (entry.latest.digest ?? entry.latest.key).slice(0, 12) : undefined],
 		['Pinned', entry.pinned ? 'Yes' : 'No'],
 		['Last checked', formatted(entry.checked)],
-		['Package', entry.current?.name],
+		[entry.installed ? 'Package' : 'Cached package', entry.current?.name],
 		['SHA-256', entry.current?.hash],
 		['Dependencies', entry.info.dependencies.join(', ')]
 	]);
@@ -228,7 +234,7 @@ function details(entry) {
 	if (entry.update || (entry.ignored && entry.ignored === entry.latest?.key)) {
 		controls.append(action(entry.ignored === entry.latest?.key ? 'Undo Skip' : 'Skip This Build', 'ignore', entry));
 	}
-	if (entry.current) {
+	if (entry.current && entry.installed) {
 		controls.append(action(entry.autoUpdate ? 'Turn Off Auto Update' : 'Turn On Auto Update', 'autoUpdate', entry));
 	}
 	content.append(controls, node('h3', 'Source'));

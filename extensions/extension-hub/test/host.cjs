@@ -14,6 +14,9 @@ exports.run = async () => {
 	const before = vscode.extensions.all.map(e => e.id).sort();
 	await hub.activate();
 	const registered = await vscode.commands.getCommands();
+	assert.ok(registered.includes('_extensionHub.getInstalled'));
+	assert.ok(registered.includes('_extensionHub.restartExtensions'));
+	assert.deepEqual(await vscode.commands.executeCommand('_extensionHub.getInstalled', []), []);
 	for (const command of hub.packageJSON.contributes.commands) {
 		assert.ok(registered.includes(command.command), command.command);
 	}

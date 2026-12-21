@@ -94,7 +94,7 @@ test('tampered cached package identity and corrupt library data are rejected', a
 
 test('build manifest exposes the native view, locks settings to application scope and has no predefined sources', () => {
 	const manifest = require('../package.json');
-	assert.deepEqual(manifest.activationEvents, ['onStartupFinished']);
+	assert.deepEqual(manifest.activationEvents, ['onStartupFinished', 'onWebviewPanel:extensionHub.dashboard']);
 	assert.deepEqual(manifest.extensionKind, ['ui']);
 	assert.equal(manifest.contributes.views.extensionHub[0].id, 'extensionHub.library');
 	const keys = manifest.contributes.commands.map(item => item.command);

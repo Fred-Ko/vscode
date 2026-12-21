@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { Manager } from './manager';
+import { Manager, type RuntimeState } from './manager';
 import { hasUpdate, inactive, sourceLabel, sourceUrl, type Entry } from './model';
 
 /** Only inline small raster icons from the installed extension. No remote webview resources. */
@@ -38,7 +38,7 @@ async function extensionIcon(id: string): Promise<string | undefined> {
 }
 
 export class HubItem extends vscode.TreeItem {
-	constructor(public readonly extensionId: string, item: Entry, installed: string | undefined, section: string) {
+	constructor(public readonly extensionId: string, item: Entry, installed: string | undefined, section: string, runtime: RuntimeState) {
 		super(item.info.title);
 		const update = hasUpdate(item, installed);
 		this.contextValue = item.paused ? 'paused' : inactive(item, installed) ? 'inactive' : !installed ? 'available' : update ? 'update' : 'installed';
@@ -46,7 +46,11 @@ export class HubItem extends vscode.TreeItem {
 		this.description = item.error ? 'Check failed' : item.paused ? 'Paused' : update ?
 			`${installed} → ${item.latest?.version === installed ? 'new build' : item.latest?.version}` :
 			[installed ?? item.latest?.version, item.pinned ? 'Pinned' : undefined].filter(Boolean).join(' · ');
-		this.tooltip = [extensionId, sourceLabel(item.source), item.info.description, item.error].filter(Boolean).join('\n');
+		const status = runtime.action ?? (runtime.disabled ? 'Disabled' : undefined);
+		if (status || (item.removed && !installed)) {
+			this.description = [installed ?? 'Not installed', status].filter(Boolean).join(' · ');
+		}
+		this.tooltip = [extensionId, sourceLabel(item.source), status, item.info.description, item.error].filter(Boolean).join('\n');
 		this.command = { command: 'extensionHub.open', title: 'Show Details', arguments: [this] };
 		this.iconPath = new vscode.ThemeIcon(item.error ? 'warning' : update ? 'cloud-download' : item.paused ? 'debug-pause' :
 			item.source.kind === 'github' ? 'github' : item.source.kind === 'directory' ? 'folder' : item.source.kind === 'file' ? 'file-zip' : 'extensions');
@@ -114,9 +118,10 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 		for (const entry of this.manager.storage.state.entries) {
 			const id = entry.info.id;
 			const installed = this.manager.editor.installed(id);
+			const runtime = this.manager.editor.runtime(id);
 			const add = (name: string) => {
 				const children = sections.get(name) ?? [];
-				children.push(new HubItem(id, entry, installed, name));
+				children.push(new HubItem(id, entry, installed, name, runtime));
 				sections.set(name, children);
 			};
 			add(entry.paused ? 'Paused' : inactive(entry, installed) ? 'Inactive' : hasUpdate(entry, installed) ? 'Updates' : installed ? 'Installed' : 'Available');
@@ -156,6 +161,7 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 		const revision = ++this.revision;
 		const entries = await Promise.all(state.entries.map(async item => {
 			const installed = this.manager.editor.installed(item.info.id);
+			const runtime = this.manager.editor.runtime(item.info.id);
 			const key = `${item.info.id}:${installed}:${item.current?.hash}`;
 			if (installed && !this.icons.has(key)) {
 				if (this.icons.size >= 64) {
@@ -165,7 +171,7 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 			}
 			return {
 				...item, source: sourceLabel(item.source), fallback: item.fallback && sourceLabel(item.fallback.source), kind: item.source.kind, link: sourceUrl(item.source),
-				installed, inactive: inactive(item, installed), update: hasUpdate(item, installed), icon: await this.icons.get(key)
+				installed, runtime, inactive: inactive(item, installed), update: hasUpdate(item, installed), icon: await this.icons.get(key)
 			};
 		}));
 		if (revision !== this.revision || !this.panel?.visible || !this.ready) {
@@ -187,9 +193,27 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 			this.send();
 			return;
 		}
+		this.restore(vscode.window.createWebviewPanel('extensionHub.dashboard', 'Extension Hub', vscode.ViewColumn.Active));
+	}
+
+	get visible(): boolean {
+		return !!this.panel?.visible;
+	}
+
+	closeForRestart(): boolean {
+		const visible = this.visible;
+		this.panel?.dispose();
+		return visible;
+	}
+
+	restore(panel: vscode.WebviewPanel): void {
+		if (this.panel && this.panel !== panel) {
+			panel.dispose();
+			return;
+		}
+		this.panel = panel;
 		const root = vscode.Uri.joinPath(this.uri, 'media');
-		const panel = this.panel = vscode.window.createWebviewPanel('extensionHub.dashboard', 'Extension Hub', vscode.ViewColumn.Active,
-			{ enableScripts: true, localResourceRoots: [root] });
+		panel.webview.options = { enableScripts: true, localResourceRoots: [root] };
 		panel.iconPath = vscode.Uri.joinPath(root, 'hub.svg');
 		const subscriptions = [
 			panel.onDidChangeViewState(() => {

@@ -10,10 +10,18 @@ import { Sources, type ReleaseQuery } from './sources';
 import { Storage } from './storage';
 import { checkCancelled, fileHash, inspectVsix, verifyPackage } from './vsix';
 
+export interface RuntimeState {
+	loaded?: string;
+	disabled?: boolean;
+	action?: 'Restart Extensions' | 'Reload Window';
+}
+
 export interface Editor {
 	version: string;
+	refresh(ids: string[]): Promise<void>;
 	installed(id: string): string | undefined;
-	install(file: string): Promise<void>;
+	runtime(id: string): RuntimeState;
+	install(file: string, id: string): Promise<void>;
 	uninstall(id: string): Promise<void>;
 	log(message: string): void;
 	keepVersions(): number;
@@ -41,6 +49,8 @@ interface Summary {
 }
 
 export class Manager {
+	readonly changed = new Set<string>();
+
 	constructor(
 		readonly storage: Storage,
 		readonly sources: Sources,
@@ -119,6 +129,7 @@ export class Manager {
 		expectedId?: string): Promise<void> {
 		await this.prepare(source, candidate, expectedId, token, channel, async pkg => {
 			const id = pkg.info.id;
+			await this.editor.refresh([id]);
 			const previous = this.storage.state.entries.find(item => item.info.id === id);
 			const decision = await confirm(pkg.info, previous, pkg.build);
 			if (!decision) {
@@ -155,15 +166,24 @@ export class Manager {
 		});
 	}
 
-	private async apply(item: Entry, pkg: Prepared, token: CancellationToken, cached = false): Promise<void> {
+	private async install(id: string, build: InstalledBuild): Promise<void> {
+		await this.editor.install(this.storage.file(build), id);
+		if (this.editor.installed(id) !== build.version) {
+			throw new Error(`Could not verify ${id} ${build.version} in the current profile.`);
+		}
+		this.changed.add(id);
+	}
+
+	private async apply(item: Entry, pkg: Prepared, token: CancellationToken, cached?: 'rollback' | 'reinstall'): Promise<void> {
 		const { build, file, info } = pkg;
 		const current = item.current;
+		const installed = this.editor.installed(info.id);
 		checkCancelled(token);
 		if (!cached) {
 			await this.storage.archive(file, build);
 		}
 		try {
-			await this.editor.install(this.storage.file(build));
+			await this.install(info.id, build);
 		} catch (error) {
 			// Reinstalling the same version can remove the old files before extraction completes.
 			if (current && current.hash !== build.hash && (current.version === build.version || !this.editor.installed(info.id))) {
@@ -172,7 +192,7 @@ export class Manager {
 					if (await fileHash(old, token) !== current.hash) {
 						throw new Error('Cached package checksum mismatch.');
 					}
-					await this.editor.install(old);
+					await this.install(info.id, current);
 					this.record(info.id, `Restored ${current.version} after a failed install`);
 				} catch (restoreError) {
 					throw new Error(`${errorMessage(error)} Recovery failed: ${errorMessage(restoreError)}`);
@@ -186,15 +206,26 @@ export class Manager {
 		item.removed = undefined;
 		item.info = info;
 		item.error = undefined;
-		item.ignored = undefined;
-		this.record(info.id, `${cached ? 'Rolled back to' : 'Installed'} ${info.version} · ${build.tag}`);
+		if (cached !== 'reinstall') {
+			item.ignored = undefined;
+		}
+		const action = cached === 'rollback' ? 'Rolled back to' : cached === 'reinstall' ? 'Reinstalled' : installed ? 'Updated to' : 'Installed';
+		this.record(info.id, `${action} ${info.version} · ${build.tag}`);
 	}
 
 	async rollback(id: string, hash: string, token: CancellationToken): Promise<void> {
+		return this.installCached(id, hash, token, 'rollback');
+	}
+
+	async reinstall(id: string, hash: string, token: CancellationToken): Promise<void> {
+		return this.installCached(id, hash, token, 'reinstall');
+	}
+
+	private async installCached(id: string, hash: string, token: CancellationToken, action: 'rollback' | 'reinstall'): Promise<void> {
 		await this.storage.write(async () => {
 			const item = this.entry(id);
-			const build = item.previous.find(entry => entry.hash === hash);
-			if (!build) {
+			const build = action === 'rollback' ? item.previous.find(entry => entry.hash === hash) : item.current;
+			if (!build || build.hash !== hash || (action === 'reinstall' && item.paused)) {
 				throw new Error('Cached version no longer available.');
 			}
 			const file = this.storage.file(build);
@@ -203,8 +234,10 @@ export class Manager {
 			}
 			const info = await inspectVsix(file, this.editor.version, this.sources.platform, token);
 			verifyPackage(info, id, build.version);
-			await this.apply(item, { file, build, info }, token, true);
-			item.pinned = true;
+			await this.apply(item, { file, build, info }, token, action);
+			if (action === 'rollback') {
+				item.pinned = true;
+			}
 		});
 	}
 
@@ -225,6 +258,10 @@ export class Manager {
 				const item = this.entry(id);
 				if (uninstall) {
 					await this.editor.uninstall(id);
+					if (this.editor.installed(id)) {
+						throw new Error(`Could not verify removal of ${id} from the current profile.`);
+					}
+					this.changed.add(id);
 					item.autoUpdate = false;
 					item.removed = true;
 					item.pinned = false;
@@ -254,14 +291,15 @@ export class Manager {
 		item.checked = Date.now();
 		item.error = undefined;
 		const update = hasUpdate(item, installed);
-		if (action !== 'install' && !(action === 'update' && update) && !(action === 'auto' && canAutoUpdate(item, installed))) {
+		if (action !== 'install' && !(action === 'update' && update) && !(action === 'auto' && !this.editor.runtime(id).disabled && canAutoUpdate(item, installed))) {
 			if (update && previous?.key !== item.latest.key) {
 				result.available++;
 			}
 			return;
 		}
 		const install = async (pkg: Prepared) => {
-			if (this.editor.installed(id) !== installed) {
+			await this.editor.refresh([id]);
+			if (this.editor.installed(id) !== installed || (action === 'auto' && this.editor.runtime(id).disabled)) {
 				throw new Error('Installed version changed during download. Retry after refreshing.');
 			}
 			if (action === 'auto' && pkg.info.dependencies.some(dep => !item.info.dependencies.includes(dep))) {
