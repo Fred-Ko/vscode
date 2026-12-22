@@ -89,6 +89,9 @@ function headline(entry) {
 }
 
 function primary(entry) {
+	if (entry.unmanaged) {
+		return action('Add Source…', 'adopt', entry);
+	}
 	if (entry.paused) {
 		return action('Resume', 'toggleSource', entry);
 	}
@@ -119,6 +122,9 @@ function row(entry) {
 function library() {
 	const groups = new Set(model.entries.flatMap(entry => entry.groups));
 	const choices = [['all', 'All extensions'], ['update', 'Updates'], ['installed', 'Installed'], ['available', 'Available'], ['inactive', 'Inactive'], ['paused', 'Paused'], ['error', 'Errors']];
+	if (model.remote) {
+		choices.push(['managed', 'Managed'], ['unmanaged', 'Not managed']);
+	}
 	for (const name of [...groups].sort()) {
 		choices.push([`group:${name}`, `Group · ${name}`]);
 	}
@@ -135,6 +141,8 @@ function library() {
 		}
 		switch (ui.filter) {
 			case 'all': return true;
+			case 'managed': return !entry.unmanaged;
+			case 'unmanaged': return entry.unmanaged;
 			case 'update': return entry.update;
 			case 'installed': return entry.installed;
 			case 'available': return !entry.installed && !entry.inactive;
@@ -152,8 +160,8 @@ function library() {
 		for (const [label, command, detail, glyph] of [
 			['GitHub Releases', 'addGitHub', 'Browse private repositories or enter a repository URL.', 'git'],
 			['Open VSX', 'addMarketplace', 'Look up a marketplace extension by publisher and name.', 'grid'],
-			['VSIX File', 'addFile', 'Select a package on this computer.', 'file'],
-			['Local Directory', 'addDirectory', 'Track new builds in a folder.', 'folder']
+			['VSIX File', 'addFile', model.remote ? 'Select a package for the remote host.' : 'Select a package on this computer.', 'file'],
+			[model.remote ? 'Remote Directory' : 'Local Directory', 'addDirectory', 'Track new builds in a folder.', 'folder']
 		]) {
 			const choice = action('', command, undefined, 'choice');
 			const copy = node('span');
@@ -198,6 +206,12 @@ function details(entry) {
 		buttons.append(action(entry.runtime.action, 'applyChanges', entry, 'primary'));
 	}
 	buttons.append(primary(entry));
+	if (entry.unmanaged) {
+		buttons.append(action('Manage in Extensions', 'manage', entry), action('Uninstall', 'uninstall', entry, 'danger'));
+		content.append(buttons, node('h3', 'Installed on this host'));
+		properties([['Version', entry.installed], ['Status', entry.runtime.disabled ? 'Disabled' : 'Enabled'], ['Source', 'Not managed']]);
+		return;
+	}
 	if (!entry.paused) {
 		buttons.append(action('Choose Version…', 'versions', entry), action('Release Notes', 'notes', entry));
 	}
@@ -259,14 +273,12 @@ function details(entry) {
 function sources() {
 	const tools = node('div', undefined, 'actions tools');
 	tools.append(action('GitHub Account…', 'github'), action('Manage Installed…', 'adopt'), action('Import…', 'import'), action('Import VSIX Manager…', 'migrate'), action('Export…', 'export'), action('Install Missing…', 'synchronize'));
-	if (model.remote) {
-		tools.append(action('Install on Remote Host…', 'remote'));
-	}
 	content.append(tools);
-	if (!model.entries.length) {
+	const managed = model.entries.filter(entry => !entry.unmanaged);
+	if (!managed.length) {
 		empty('No registered sources', 'Add a release, a marketplace extension or a local package.', true);
 	}
-	for (const entry of model.entries) {
+	for (const entry of managed) {
 		const el = node('article', undefined, 'row source');
 		const body = node('div', undefined, 'body');
 		body.append(action(entry.info.id, 'details', entry, 'link title'), node('p', entry.source), node('div', `${entry.kind} · ${entry.paused ? 'Paused' : formatted(entry.checked)}`, 'muted'));
@@ -301,8 +313,8 @@ function render() {
 	const focused = document.activeElement;
 	const selected = model.entries.find(entry => entry.info.id === ui.id);
 	byId('toolbar').hidden = ui.tab !== 'library' || !!selected || !model.entries.length;
-	byId('summary').textContent = model.entries.length ? `Managed: ${model.entries.length} · Updates: ${model.entries.filter(e => e.update).length} · ${model.lastCheck ? 'Checked ' + formatted(model.lastCheck) : 'No full check yet'}` : 'Manage extensions from your own sources.';
-	byId('status').textContent = model.busy || (model.remote ? 'Open a local window to manage packages.' : '');
+	byId('summary').textContent = model.entries.length ? `Managed: ${model.entries.filter(e => !e.unmanaged).length} · Updates: ${model.entries.filter(e => e.update).length} · ${model.lastCheck ? 'Checked ' + formatted(model.lastCheck) : 'No full check yet'}` : 'Manage extensions from your own sources.';
+	byId('status').textContent = [model.remote && `${model.remote.label} · ${model.remote.platform}`, model.busy].filter(Boolean).join(' · ');
 	for (const button of document.querySelectorAll('[data-tab]')) {
 		button.setAttribute('aria-current', button.dataset.tab === ui.tab ? 'page' : 'false');
 	}

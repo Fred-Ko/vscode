@@ -1,7 +1,7 @@
 {
   "name": "extension-hub",
   "displayName": "Extension Hub",
-  "description": "Manage extensions from GitHub Releases, Open VSX and local VSIX files.",
+  "description": "Manage local or remote extensions from GitHub Releases, Open VSX and VSIX files.",
   "publisher": "vscode",
   "version": "1.0.0",
   "private": true,
@@ -228,7 +228,7 @@
     "viewsWelcome": [
       {
         "view": "extensionHub.library",
-        "contents": "Choose a GitHub release, marketplace extension or local VSIX to manage.\n[Add Source](command:extensionHub.add)\n[Open Extension Hub](command:extensionHub.open)"
+        "contents": "Choose a GitHub release, marketplace extension or VSIX to manage.\n[Add Source](command:extensionHub.add)\n[Open Extension Hub](command:extensionHub.open)"
       }
     ],
     "menus": {
@@ -312,12 +312,12 @@
         },
         {
           "command": "extensionHub.manage",
-          "when": "view == extensionHub.library && viewItem =~ /^(installed|update|inactive)$/",
+          "when": "view == extensionHub.library && viewItem =~ /^(installed|update|inactive|unmanaged)$/",
           "group": "inline@2"
         },
         {
           "command": "extensionHub.versions",
-          "when": "view == extensionHub.library && viewItem != section",
+          "when": "view == extensionHub.library && viewItem != section && viewItem != unmanaged",
           "group": "1_updates@1"
         },
         {
@@ -332,32 +332,37 @@
         },
         {
           "command": "extensionHub.autoUpdate",
-          "when": "view == extensionHub.library && viewItem != section",
+          "when": "view == extensionHub.library && viewItem != section && viewItem != unmanaged",
           "group": "1_updates@4"
         },
         {
           "command": "extensionHub.edit",
-          "when": "view == extensionHub.library && viewItem != section",
+          "when": "view == extensionHub.library && viewItem != section && viewItem != unmanaged",
           "group": "2_source@1"
         },
         {
           "command": "extensionHub.group",
-          "when": "view == extensionHub.library && viewItem != section",
+          "when": "view == extensionHub.library && viewItem != section && viewItem != unmanaged",
           "group": "2_source@2"
         },
         {
           "command": "extensionHub.toggleSource",
-          "when": "view == extensionHub.library && viewItem != section",
+          "when": "view == extensionHub.library && viewItem != section && viewItem != unmanaged",
           "group": "2_source@3"
         },
         {
           "command": "extensionHub.remove",
-          "when": "view == extensionHub.library && viewItem != section",
+          "when": "view == extensionHub.library && viewItem != section && viewItem != unmanaged",
           "group": "3_remove@1"
         },
         {
+          "command": "extensionHub.adopt",
+          "when": "view == extensionHub.library && viewItem == unmanaged",
+          "group": "1_updates@1"
+        },
+        {
           "command": "extensionHub.uninstall",
-          "when": "view == extensionHub.library && viewItem =~ /^(installed|update)$/",
+          "when": "view == extensionHub.library && viewItem =~ /^(installed|update|unmanaged)$/",
           "group": "3_remove@2"
         }
       ],

@@ -16,8 +16,26 @@ export interface RuntimeState {
 	action?: 'Restart Extensions' | 'Reload Window';
 }
 
+export interface RemoteTarget {
+	authority: string;
+	label: string;
+	platform: string;
+	home: string;
+}
+
+export interface ProfileExtension {
+	id: string;
+	title: string;
+	description?: string;
+	version: string;
+	enabled: boolean;
+	installedTimestamp?: number;
+}
+
 export interface Editor {
 	version: string;
+	readonly target?: RemoteTarget;
+	readonly inventory?: readonly ProfileExtension[];
 	refresh(ids: string[]): Promise<void>;
 	installed(id: string): string | undefined;
 	runtime(id: string): RuntimeState;
@@ -56,6 +74,11 @@ export class Manager {
 		readonly sources: Sources,
 		readonly editor: Editor,
 	) { }
+
+	unmanaged(): ProfileExtension[] {
+		const registered = new Set(this.storage.state.entries.map(item => item.info.id));
+		return (this.editor.inventory ?? []).filter(item => !registered.has(item.id));
+	}
 
 	entry(id: string): Entry {
 		const item = this.storage.state.entries.find(entry => entry.info.id === id);
@@ -255,16 +278,21 @@ export class Manager {
 	async remove(ids: string[], uninstall: boolean): Promise<void> {
 		await this.storage.write(async () => {
 			for (const id of ids) {
-				const item = this.entry(id);
+				const item = this.storage.state.entries.find(entry => entry.info.id === id);
+				if (!item && !(uninstall && this.editor.inventory?.some(extension => extension.id === id))) {
+					throw new Error('Extension no longer available. Refresh the library.');
+				}
 				if (uninstall) {
 					await this.editor.uninstall(id);
 					if (this.editor.installed(id)) {
 						throw new Error(`Could not verify removal of ${id} from the current profile.`);
 					}
 					this.changed.add(id);
-					item.autoUpdate = false;
-					item.removed = true;
-					item.pinned = false;
+					if (item) {
+						item.autoUpdate = false;
+						item.removed = true;
+						item.pinned = false;
+					}
 					this.record(id, 'Uninstalled');
 				} else {
 					this.storage.state.entries = this.storage.state.entries.filter(e => e !== item);
@@ -274,7 +302,6 @@ export class Manager {
 			}
 		});
 	}
-
 
 	private async checkEntry(item: Entry, source: Source, candidate: Candidate, action: Operation, installed: string | undefined,
 		token: CancellationToken, result: Summary, prepared?: Prepared): Promise<void> {

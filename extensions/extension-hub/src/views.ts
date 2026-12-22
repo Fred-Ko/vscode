@@ -7,8 +7,9 @@ import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { Manager, type RuntimeState } from './manager';
-import { hasUpdate, inactive, sourceLabel, sourceUrl, type Entry } from './model';
+import { Manager, type ProfileExtension, type RuntimeState } from './manager';
+import { hasUpdate, inactive, sourceLabel, sourceUrl, type Entry, type Source } from './model';
+import { fileSource } from './remoteFiles';
 
 /** Only inline small raster icons from the installed extension. No remote webview resources. */
 async function extensionIcon(id: string): Promise<string | undefined> {
@@ -38,8 +39,17 @@ async function extensionIcon(id: string): Promise<string | undefined> {
 }
 
 export class HubItem extends vscode.TreeItem {
-	constructor(public readonly extensionId: string, item: Entry, installed: string | undefined, section: string, runtime: RuntimeState) {
-		super(item.info.title);
+	constructor(public readonly extensionId: string, item: Entry | ProfileExtension, installed: string | undefined, section: string, runtime: RuntimeState) {
+		super('info' in item ? item.info.title : item.title);
+		this.command = { command: 'extensionHub.open', title: 'Show Details', arguments: [this] };
+		if (!('info' in item)) {
+			this.id = `${section}/${extensionId}`;
+			this.contextValue = 'unmanaged';
+			this.description = [item.version, runtime.disabled ? 'Disabled' : runtime.action].filter(Boolean).join(' · ');
+			this.tooltip = [extensionId, 'Installed on this host · Not managed', item.description].filter(Boolean).join('\n');
+			this.iconPath = new vscode.ThemeIcon('extensions');
+			return;
+		}
 		const update = hasUpdate(item, installed);
 		this.contextValue = item.paused ? 'paused' : inactive(item, installed) ? 'inactive' : !installed ? 'available' : update ? 'update' : 'installed';
 		this.id = `${section}/${extensionId}`;
@@ -48,10 +58,9 @@ export class HubItem extends vscode.TreeItem {
 			[installed ?? item.latest?.version, item.pinned ? 'Pinned' : undefined].filter(Boolean).join(' · ');
 		const status = runtime.action ?? (runtime.disabled ? 'Disabled' : undefined);
 		if (status || (item.removed && !installed)) {
-			this.description = [installed ?? 'Not installed', status].filter(Boolean).join(' · ');
+			this.description = [installed ? this.description : 'Not installed', status].filter(Boolean).join(' · ');
 		}
 		this.tooltip = [extensionId, sourceLabel(item.source), status, item.info.description, item.error].filter(Boolean).join('\n');
-		this.command = { command: 'extensionHub.open', title: 'Show Details', arguments: [this] };
 		this.iconPath = new vscode.ThemeIcon(item.error ? 'warning' : update ? 'cloud-download' : item.paused ? 'debug-pause' :
 			item.source.kind === 'github' ? 'github' : item.source.kind === 'directory' ? 'folder' : item.source.kind === 'file' ? 'file-zip' : 'extensions');
 	}
@@ -78,7 +87,7 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 	private readonly icons = new Map<string, Promise<string | undefined>>();
 
 	constructor(private readonly manager: Manager, private readonly uri: vscode.Uri, private readonly action: (command: string, ids: string[]) => void,
-		dropFiles: (files: string[]) => Promise<void>) {
+		dropFiles: (files: Source[]) => Promise<void>) {
 		this.tree = vscode.window.createTreeView('extensionHub.library', {
 			treeDataProvider: this, canSelectMany: true, dragAndDropController: {
 				dragMimeTypes: [],
@@ -88,18 +97,18 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 					if (!raw || token.isCancellationRequested) {
 						return;
 					}
-					const files = new Set<string>();
+					const files = new Map<string, Source>();
 					for (const line of raw.split(/\r?\n/)) {
-						if (!line.startsWith('file:')) {
+						if (!line.startsWith('file:') && !line.startsWith('vscode-remote:')) {
 							continue;
 						}
 						const uri = vscode.Uri.parse(line);
-						if (uri.scheme === 'file' && !uri.authority && /\.vsix$/i.test(uri.fsPath)) {
-							files.add(uri.fsPath);
+						if (/\.vsix$/i.test(uri.path) && (!uri.authority || uri.authority === this.manager.editor.target?.authority)) {
+							files.set(line, fileSource('file', uri, this.manager.editor.target?.authority));
 						}
 					}
 					if (files.size) {
-						await dropFiles([...files]);
+						await dropFiles([...files.values()]);
 					}
 				}
 			}
@@ -129,16 +138,22 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 				add(`Group · ${group}`);
 			}
 		}
-		const order = ['Updates', 'Installed', 'Available', 'Inactive', 'Paused'];
+		const others = this.manager.unmanaged();
+		if (others.length) {
+			sections.set('Not Managed', others.map(item => new HubItem(item.id, item, item.version, 'Not Managed', this.manager.editor.runtime(item.id))));
+		}
+		const order = ['Updates', 'Installed', 'Available', 'Inactive', 'Paused', 'Not Managed'];
 		return [...order, ...[...sections.keys()].filter(name => !order.includes(name)).sort()]
 			.filter(key => sections.has(key))
 			.map(key => new Section(key, sections.get(key)!, order.includes(key)));
 	}
 
 	async search(): Promise<void> {
-		const choice = await vscode.window.showQuickPick(this.manager.storage.state.entries.map(item => ({
+		const managed = this.manager.storage.state.entries.map(item => ({
 			label: item.info.title, description: item.info.id, detail: `${sourceLabel(item.source)} · ${item.groups.join(', ')}`
-		})), { title: 'Search Extension Hub', matchOnDescription: true, matchOnDetail: true });
+		}));
+		const others = this.manager.unmanaged().map(item => ({ label: item.title, description: item.id, detail: 'Not managed' }));
+		const choice = await vscode.window.showQuickPick([...managed, ...others], { title: 'Search Extension Hub', matchOnDescription: true, matchOnDetail: true });
 		if (choice) {
 			this.open('library', choice.description);
 		}
@@ -149,6 +164,10 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 		const count = this.manager.storage.state.entries.filter(item => hasUpdate(item, this.manager.editor.installed(item.info.id))).length;
 		this.tree.badge = count ? { value: count, tooltip: 'Available updates' } : undefined;
 		this.tree.description = busy || undefined;
+		const { target, inventory } = this.manager.editor;
+		// A tree message hides the welcome actions when there are no rows.
+		this.tree.message = target && (inventory?.length || this.manager.storage.state.entries.length)
+			? `${target.label} · ${target.platform}` : undefined;
 		this.changes.fire();
 		this.send();
 	}
@@ -163,7 +182,7 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 			const installed = this.manager.editor.installed(item.info.id);
 			const runtime = this.manager.editor.runtime(item.info.id);
 			const key = `${item.info.id}:${installed}:${item.current?.hash}`;
-			if (installed && !this.icons.has(key)) {
+			if (installed && !this.manager.editor.target && !this.icons.has(key)) {
 				if (this.icons.size >= 64) {
 					this.icons.clear();
 				}
@@ -178,10 +197,16 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 			return;
 		}
 		const config = vscode.workspace.getConfiguration('extensionHub');
+		const others = this.manager.unmanaged().map(item => ({
+			info: { id: item.id, title: item.title, description: item.description ?? '' },
+			installed: item.version, unmanaged: true, source: 'Not managed', groups: [],
+			runtime: this.manager.editor.runtime(item.id)
+		}));
+		const target = this.manager.editor.target;
 		void this.panel.webview.postMessage({
-			entries, activity: state.activity, lastCheck: state.lastCheck, busy: this.busy, destination: this.destination,
+			entries: [...entries, ...others], activity: state.activity, lastCheck: state.lastCheck, busy: this.busy, destination: this.destination,
 			autoCheck: config.get('autoCheck'), autoUpdate: config.get('autoUpdate'), interval: config.get('checkIntervalMinutes'),
-			remote: vscode.env.remoteName
+			remote: target && { label: target.label, platform: target.platform }
 		});
 		this.destination = undefined;
 	}
@@ -228,6 +253,9 @@ export class HubViews implements vscode.TreeDataProvider<HubItem | Section>, vsc
 					this.send();
 				} else if (typeof message?.command === 'string') {
 					const ids = this.manager.storage.state.entries.filter(e => message.id === e.info.id || (message.command === 'update' && Array.isArray(message.ids) && message.ids.includes(e.info.id))).map(e => e.info.id);
+					if (['manage', 'adopt', 'uninstall', 'applyChanges'].includes(message.command) && this.manager.unmanaged().some(item => item.id === message.id)) {
+						ids.push(message.id);
+					}
 					this.action(message.command, ids);
 				}
 			})

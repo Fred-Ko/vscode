@@ -13,7 +13,7 @@ import {
 	IAllowedExtensionsService,
 	EXTENSION_INSTALL_SKIP_PUBLISHER_TRUST_CONTEXT,
 } from '../../../../platform/extensionManagement/common/extensionManagement.js';
-import { DidChangeProfileForServerEvent, DidUninstallExtensionOnServerEvent, IExtensionManagementServer, IExtensionManagementServerService, InstallExtensionOnServerEvent, IPublisherInfo, IResourceExtension, IWorkbenchExtensionManagementService, UninstallExtensionOnServerEvent } from './extensionManagement.js';
+import { INSTALL_REMOTE_ONLY, DidChangeProfileForServerEvent, DidUninstallExtensionOnServerEvent, IExtensionManagementServer, IExtensionManagementServerService, InstallExtensionOnServerEvent, IPublisherInfo, IResourceExtension, IWorkbenchExtensionManagementService, UninstallExtensionOnServerEvent } from './extensionManagement.js';
 import { ExtensionType, isLanguagePackExtension, IExtensionManifest, getWorkspaceSupportTypeMessage, TargetPlatform } from '../../../../platform/extensions/common/extensions.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -316,7 +316,12 @@ export class ExtensionManagementService extends CommontExtensionManagementServic
 	}
 
 	async installVSIX(vsix: URI, manifest: IExtensionManifest, options?: InstallOptions): Promise<ILocalExtension> {
-		const serversToInstall = this.getServersToInstall(manifest);
+		const remoteOnly = options?.context?.[INSTALL_REMOTE_ONLY] === true;
+		const remote = this.extensionManagementServerService.remoteExtensionManagementServer;
+		if (remoteOnly && (!remote || !this.extensionManifestPropertiesService.canExecuteOnWorkspace(manifest) || isLanguagePackExtension(manifest))) {
+			throw new Error(localize('remoteOnlyVsix', "This extension cannot be installed exclusively on the remote host."));
+		}
+		const serversToInstall = remoteOnly && remote ? [remote] : this.getServersToInstall(manifest);
 		if (serversToInstall?.length) {
 			await this.checkForWorkspaceTrust(manifest, false);
 			const [local] = await Promises.settled(serversToInstall.map(server => this.installVSIXInServer(vsix, server, options)));

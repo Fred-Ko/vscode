@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { legacySources, type ImportRow } from './legacy';
 import { Accounts } from './accounts';
 import { Manager } from './manager';
+import { fileSource } from './remoteFiles';
 import { githubApi, parseSource, repositoryInput, secureUrl, sourceKey, sourceLabel, validId, type Candidate, type Channel, type Entry, type GitSource, type Source } from './model';
 import { checkCancelled } from './vsix';
 
@@ -54,8 +55,8 @@ export class RegistrationUI {
 		const options = [
 			{ label: '$(github) GitHub Releases', description: 'Public or private repository', value: 'github' },
 			{ label: '$(extensions) Open VSX', description: 'Extension ID', value: 'openvsx' },
-			{ label: '$(file-zip) VSIX File', description: 'Local package', value: 'file' },
-			{ label: '$(folder-opened) Local Directory', description: 'Scan for VSIX builds', value: 'directory' },
+			{ label: '$(file-zip) VSIX File', description: this.manager.editor.target ? 'Package for the remote host' : 'Local package', value: 'file' },
+			{ label: this.manager.editor.target ? '$(folder-opened) Remote Directory' : '$(folder-opened) Local Directory', description: 'Scan for VSIX builds', value: 'directory' },
 			{ label: '$(link) Direct VSIX URL', description: 'Permanent HTTPS link', value: 'url' },
 			{ label: '$(server) GitHub Enterprise', value: 'enterprise' },
 			{ label: '$(repo) Forgejo Releases', value: 'forgejo' },
@@ -72,10 +73,7 @@ export class RegistrationUI {
 				title: picked.label.slice(picked.label.indexOf(' ') + 1), canSelectFiles: file, canSelectFolders: !file,
 				canSelectMany: false, filters: file ? { VSIX: ['vsix'] } : undefined
 			});
-			if (selected?.[0] && selected[0].scheme !== 'file') {
-				throw new Error('Select a local path from a desktop window.');
-			}
-			return selected?.[0] && { source: { kind, path: selected[0].fsPath } };
+			return selected?.[0] && { source: fileSource(kind, selected[0], this.manager.editor.target?.authority) };
 		}
 		if (kind === 'url') {
 			const url = await input('Direct VSIX URL', 'Permanent .vsix link with ETag or Last-Modified support', previous?.kind === 'url' ? previous.url : undefined);
@@ -163,9 +161,11 @@ export class RegistrationUI {
 		}
 		await this.manager.register(source, candidate, channel, token, async (info, existing, build) => {
 			const installed = this.manager.editor.installed(info.id);
+			const target = this.manager.editor.target;
 			const details = [
+				target && `Install target: ${target.label} · ${target.platform}`,
 				[info.id, info.version, build.tag !== info.version ? build.tag : ''].filter(Boolean).join(' · '),
-				sourceKey(source),
+				'path' in source ? sourceLabel(source) : sourceKey(source),
 				source.kind === 'github' || source.kind === 'forgejo' ? `Access: ${source.auth}` : undefined,
 				installed ? `Installed: ${installed}` : undefined,
 				imported?.version ? 'This version will be pinned.' : undefined,
@@ -229,19 +229,23 @@ export class RegistrationUI {
 		}
 	}
 
-	async adopt(token: vscode.CancellationToken): Promise<void> {
+	async adopt(token: vscode.CancellationToken, selectedId?: string): Promise<void> {
 		const registered = new Set(this.manager.storage.state.entries.map(item => item.info.id));
-		const available = vscode.extensions.all.filter(extension =>
-			extension.extensionUri.scheme === 'file' && !extension.extensionPath.startsWith(vscode.env.appRoot + path.sep) &&
-			!registered.has(extension.id.toLowerCase()) && extension.id !== 'vscode.extension-hub');
+		const available = this.manager.editor.target
+			? this.manager.unmanaged().map(item => ({ label: item.title, description: item.id, detail: item.version }))
+			: vscode.extensions.all.filter(extension =>
+				extension.extensionUri.scheme === 'file' && !extension.extensionPath.startsWith(vscode.env.appRoot + path.sep) &&
+				!registered.has(extension.id.toLowerCase()) && extension.id !== 'vscode.extension-hub'
+			).map(extension => ({
+				label: extension.packageJSON.displayName ?? extension.id,
+				description: extension.id, detail: extension.packageJSON.version
+			}));
 		if (!available.length) {
-			void vscode.window.showInformationMessage('No unmanaged enabled user extensions found.');
+			void vscode.window.showInformationMessage('No unmanaged user extensions found.');
 			return;
 		}
-		const selected = await vscode.window.showQuickPick(available.map(extension => ({
-			label: extension.packageJSON.displayName ?? extension.id,
-			description: extension.id, detail: extension.packageJSON.version
-		})), { title: 'Manage Installed Extensions', canPickMany: true, matchOnDescription: true });
+		const selected = selectedId ? available.filter(item => item.description === selectedId) :
+			await vscode.window.showQuickPick(available, { title: 'Manage Installed Extensions', canPickMany: true, matchOnDescription: true });
 		for (const item of selected ?? []) {
 			checkCancelled(token);
 			const id = validId(item.description);

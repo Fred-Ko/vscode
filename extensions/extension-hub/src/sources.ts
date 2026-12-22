@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as semver from 'semver';
@@ -10,6 +11,13 @@ import type { CancellationToken } from 'vscode';
 import { assetName, githubApi, maxPackageSize, secureUrl, sha256, type Candidate, type GitSource, type Source } from './model';
 import { HttpClient } from './network';
 import { checkCancelled, fileHash, inspectVsix } from './vsix';
+
+export interface RemoteFileAccess {
+	list(dir: string): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>;
+	stat(file: string): Promise<Pick<Stats, 'ino' | 'size' | 'mtimeMs' | 'ctimeMs'>>;
+	copy(file: string, destination: string): Promise<void>;
+	stage<T>(file: string, work: (temp: string) => Promise<T>): Promise<T>;
+}
 
 export interface ReleaseQuery {
 	history?: boolean;
@@ -111,6 +119,7 @@ export class Sources {
 		private readonly credential: (source: GitSource) => Promise<string | undefined>,
 		private readonly editor: string,
 		readonly platform: string,
+		private readonly remote?: RemoteFileAccess,
 	) { }
 
 	private async authorization(source: GitSource): Promise<string | undefined> {
@@ -191,11 +200,17 @@ export class Sources {
 	}
 
 	private async local(source: Extract<Source, { path: string }>, token: CancellationToken): Promise<Candidate[]> {
+		const remote = source.remote ? this.remote : undefined;
+		if (source.remote && !remote) {
+			throw new Error('Connect to the remote host to read this source.');
+		}
+		const paths = remote ? path.posix : path;
 		const files: string[] = [];
 		const scan = async (dir: string, descend: boolean) => {
-			for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+			const children = remote ? await remote.list(dir) : await fs.readdir(dir, { withFileTypes: true });
+			for (const entry of children) {
 				checkCancelled(token);
-				const file = path.join(dir, entry.name);
+				const file = paths.join(dir, entry.name);
 				if (entry.isFile() && entry.name.toLowerCase().endsWith('.vsix')) {
 					files.push(file);
 				} else if (descend && entry.isDirectory() && !entry.name.startsWith('.')) {
@@ -213,24 +228,28 @@ export class Sources {
 		for (const file of files) {
 			checkCancelled(token);
 			try {
-				const stat = await fs.stat(file);
+				const key = remote ? 'remote:' + file : file;
+				const stat = remote ? await remote.stat(file) : await fs.stat(file);
 				const stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-				const cached = this.localCache.get(file);
+				const cached = this.localCache.get(key);
 				if (cached?.stamp === stamp) {
 					result.push(cached.build);
 					continue;
 				}
-				const info = await inspectVsix(file, this.editor, this.platform, token, false);
-				const digest = await fileHash(file, token);
+				const inspect = async (temp: string) => ({
+					info: await inspectVsix(temp, this.editor, this.platform, token, false),
+					digest: await fileHash(temp, token)
+				});
+				const { info, digest } = remote ? await remote.stage(file, inspect) : await inspect(file);
 				const build: Candidate = {
 					series: info.id, version: info.version, platform: this.platform, key: digest, digest,
-					name: path.basename(file), asset: file, date: stat.mtimeMs, tag: info.version, preview: !!semver.prerelease(info.version)
+					name: paths.basename(file), asset: file, date: stat.mtimeMs, tag: info.version, preview: !!semver.prerelease(info.version)
 				};
 				// This only caches discovery. The staged file is hashed and checked again on every install.
 				if (this.localCache.size >= 512) {
 					this.localCache.delete(this.localCache.keys().next().value!);
 				}
-				this.localCache.set(file, { stamp, build });
+				this.localCache.set(key, { stamp, build });
 				result.push(build);
 			} catch (error) {
 				checkCancelled(token);
@@ -246,6 +265,12 @@ export class Sources {
 	async download(source: Source, candidate: Candidate, destination: string, token: CancellationToken): Promise<void> {
 		checkCancelled(token);
 		if (source.kind === 'directory' || source.kind === 'file') {
+			if (source.remote) {
+				if (!this.remote) {
+					throw new Error('Connect to the remote host to read this source.');
+				}
+				return this.remote.copy(candidate.asset, destination);
+			}
 			await fs.copyFile(candidate.asset, destination, fs.constants.COPYFILE_EXCL);
 			return;
 		}

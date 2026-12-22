@@ -19,7 +19,7 @@ export type Source = GitSource
 	| { kind: 'openvsx'; id: string }
 	| { kind: 'url'; url: string }
 	| { kind: 'marketplace'; api: string; id: string }
-	| { kind: 'file' | 'directory'; path: string };
+	| { kind: 'file' | 'directory'; path: string; remote?: true };
 
 export type Channel = 'stable' | 'preview';
 
@@ -141,7 +141,7 @@ export function sourceLabel(source: Source): string {
 		case 'marketplace': return new URL(source.api).host;
 		case 'openvsx': return 'Open VSX';
 		case 'url': return new URL(source.url).host;
-		default: return source.path;
+		default: return source.remote ? `Remote · ${source.path}` : source.path;
 	}
 }
 
@@ -161,7 +161,7 @@ export function sourceKey(source: Source): string {
 		case 'marketplace': return `${source.api}/${source.id}`;
 		case 'openvsx': return `openvsx:${source.id}`;
 		case 'url': return source.url;
-		default: return `${source.kind}:${source.path}`;
+		default: return `${source.remote ? 'remote:' : ''}${source.kind}:${source.path}`;
 	}
 }
 
@@ -237,7 +237,7 @@ export function validId(value: unknown): string {
 
 /** Imported data identifies sources only. Never import credentials, installation history or automatic actions. */
 export function parseSource(value: unknown): Source {
-	const data = value as Partial<Record<'kind' | 'repository' | 'api' | 'path' | 'id' | 'url', unknown>>;
+	const data = value as Partial<Record<'kind' | 'repository' | 'api' | 'path' | 'remote' | 'id' | 'url', unknown>>;
 	if (data?.kind === 'github' || data?.kind === 'forgejo' || data?.kind === 'marketplace') {
 		const url = secureUrl(String(data.api));
 		if (url.search) {
@@ -259,8 +259,13 @@ export function parseSource(value: unknown): Source {
 	if (data?.kind === 'openvsx') {
 		return { kind: data.kind, id: validId(data.id) };
 	}
-	if ((data?.kind === 'file' || data?.kind === 'directory') && typeof data.path === 'string' && path.isAbsolute(data.path)) {
-		return { kind: data.kind, path: data.path };
+	if ((data?.kind === 'file' || data?.kind === 'directory') && typeof data.path === 'string') {
+		if (data.remote === true && path.posix.isAbsolute(data.path)) {
+			return { kind: data.kind, path: data.path, remote: true };
+		}
+		if (data.remote === undefined && path.isAbsolute(data.path)) {
+			return { kind: data.kind, path: data.path };
+		}
 	}
 	throw new Error('Unsupported extension source.');
 }

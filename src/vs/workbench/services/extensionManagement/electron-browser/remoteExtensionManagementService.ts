@@ -15,7 +15,7 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { localize } from '../../../../nls.js';
 import { IProductService } from '../../../../platform/product/common/productService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IExtensionManagementServer } from '../common/extensionManagement.js';
+import { IExtensionManagementServer, INSTALL_REMOTE_ONLY } from '../common/extensionManagement.js';
 import { Promises } from '../../../../base/common/async.js';
 import { IExtensionManifestPropertiesService } from '../../extensions/common/extensionManifestPropertiesService.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -48,7 +48,9 @@ export class NativeRemoteExtensionManagementService extends RemoteExtensionManag
 
 	override async install(vsix: URI, options?: InstallOptions): Promise<ILocalExtension> {
 		const local = await super.install(vsix, options);
-		await this.installUIDependenciesAndPackedExtensions(local);
+		if (options?.context?.[INSTALL_REMOTE_ONLY] !== true) {
+			await this.installUIDependenciesAndPackedExtensions(local);
+		}
 		return local;
 	}
 

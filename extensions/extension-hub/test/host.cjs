@@ -16,7 +16,22 @@ exports.run = async () => {
 	const registered = await vscode.commands.getCommands();
 	assert.ok(registered.includes('_extensionHub.getInstalled'));
 	assert.ok(registered.includes('_extensionHub.restartExtensions'));
-	assert.deepEqual(await vscode.commands.executeCommand('_extensionHub.getInstalled', []), []);
+	for (const command of ['remoteTarget', 'remoteProfile', 'installRemote', 'uninstallRemote', 'manageRemote']) {
+		assert.ok(registered.includes(`_extensionHub.${command}`), command);
+	}
+	// An invalid authority must be rejected before the command can inspect or modify an extension.
+	for (const command of ['remoteProfile', 'installRemote', 'uninstallRemote', 'manageRemote']) {
+		await assert.rejects(vscode.commands.executeCommand(`_extensionHub.${command}`, ''));
+	}
+	if (vscode.env.remoteName) {
+		const target = await vscode.commands.executeCommand('_extensionHub.remoteTarget');
+		const profile = await vscode.commands.executeCommand('_extensionHub.remoteProfile', target.authority);
+		assert.ok(Array.isArray(profile.installed));
+		assert.ok(Array.isArray(profile.loaded));
+	} else {
+		await assert.rejects(vscode.commands.executeCommand('_extensionHub.remoteTarget'));
+		assert.deepEqual(await vscode.commands.executeCommand('_extensionHub.getInstalled', []), []);
+	}
 	for (const command of hub.packageJSON.contributes.commands) {
 		assert.ok(registered.includes(command.command), command.command);
 	}

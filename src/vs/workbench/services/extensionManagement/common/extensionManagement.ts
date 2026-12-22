@@ -20,6 +20,9 @@ export interface IProfileAwareExtensionManagementService extends IExtensionManag
 	readonly onDidChangeProfile: Event<DidChangeProfileEvent>;
 }
 
+// Explicit VSIX installs from an SSH window must never be routed to the local profile.
+export const INSTALL_REMOTE_ONLY = 'installRemoteOnly';
+
 export interface IExtensionManagementServer {
 	readonly id: string;
 	readonly label: string;
