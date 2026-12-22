@@ -14,7 +14,7 @@ export function getSessionForkCommand(session: ITerminalAgentSession | ITerminal
 		return undefined;
 	}
 	switch (session.provider) {
-		case 'codex': return `codex --no-daemon fork ${session.sessionId}`;
+		case 'codex': return `codex fork ${session.sessionId}`;
 		case 'claude': return `claude --resume ${session.sessionId} --fork-session`;
 		default: return undefined;
 	}

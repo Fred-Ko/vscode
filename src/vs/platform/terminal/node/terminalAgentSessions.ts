@@ -12,7 +12,7 @@ import { promisify } from 'util';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 import { isUUID } from '../../../base/common/uuid.js';
 import { requestedSession } from '../common/agentResume.js';
-import type { ITerminalAgentProcess, ITerminalAgentSession } from '../common/terminal.js';
+import type { IShellLaunchConfig, ITerminalAgentProcess, ITerminalAgentSession } from '../common/terminal.js';
 
 const execute = promisify(execFile);
 
@@ -27,6 +27,25 @@ interface ProcessInfo {
 }
 
 type Registration = ITerminalAgentSession & { started: string };
+type LaunchSession = Pick<ITerminalAgentSession, 'provider' | 'sessionId' | 'cwd'>;
+
+/** Only accept explicit per-terminal metadata matching Agent History's direct resume invocation.
+ * A shell, a new conversation or a fork must never inherit the parent's session.
+ */
+export function agentHistorySession(launch: Pick<IShellLaunchConfig, 'env' | 'executable' | 'args'>, cwd: string): LaunchSession | undefined {
+	const { env, executable, args } = launch;
+	if (env?.VSKODE_AGENT_SOURCE !== 'agent-history' || !executable || !Array.isArray(args) || args.length !== 2) {
+		return undefined;
+	}
+	const provider = env.VSKODE_AGENT_PROVIDER;
+	const id = env.VSKODE_AGENT_SESSION_ID;
+	if ((provider !== 'codex' && provider !== 'claude') || basename(executable) !== provider ||
+		typeof id !== 'string' || !isUUID(id) || !isAbsolute(cwd) || /[\0\r\n]/.test(cwd) ||
+		args[0] !== (provider === 'codex' ? 'resume' : '--resume') || args[1]?.toLowerCase() !== id.toLowerCase()) {
+		return undefined;
+	}
+	return { provider, sessionId: id.toLowerCase(), cwd };
+}
 
 /** The process tree must not include arguments or environment variables. */
 async function processes(): Promise<Map<number, ProcessInfo>> {
@@ -180,7 +199,10 @@ export class TerminalAgentSessions implements IDisposable {
 	private readonly id = randomUUID();
 	private readonly sessions = new Map<number, Registration>();
 
-	constructor(private readonly shellPid: () => number | undefined) { }
+	constructor(
+		private readonly shellPid: () => number | undefined,
+		private initialSession?: LaunchSession
+	) { }
 
 	attach(env: Record<string, string | undefined>): void {
 		try {
@@ -201,6 +223,9 @@ export class TerminalAgentSessions implements IDisposable {
 			return;
 		}
 		this.prune(table);
+		if (agent.pid === this.shellPid()) {
+			this.initialSession = undefined;
+		}
 		this.sessions.set(agent.pid, { provider: message.provider, pid: agent.pid, started: agent.started, sessionId: message.sessionId, cwd: message.cwd });
 	}
 
@@ -224,13 +249,16 @@ export class TerminalAgentSessions implements IDisposable {
 			return undefined;
 		}
 		const agent = candidates[0];
+		// Bind only to the original PTY process, never to another CLI started below it.
+		const initial = agent.pid === pid && this.initialSession?.provider === agent.name ? this.initialSession : undefined;
 		const record = this.sessions.get(agent.pid);
 		if (agent.name === 'codex') {
 			const held = await codexFiles(agent.pid).catch(() => undefined);
 			if (held?.sessionId) {
+				this.initialSession = undefined;
 				return { provider: 'codex', pid: agent.pid, sessionId: held.sessionId, cwd: held.sessionId === record?.sessionId ? record.cwd : held.cwd };
 			}
-			if (includeResumeTarget && held && !record) {
+			if (includeResumeTarget && held && !record && !initial) {
 				const id = await explicitResume(agent.pid).catch(() => undefined);
 				if (id) {
 					return { provider: 'codex', pid: agent.pid, resumeTarget: { sessionId: id, cwd: held.cwd } };
@@ -240,10 +268,14 @@ export class TerminalAgentSessions implements IDisposable {
 		if (record?.provider === agent.name) {
 			return { provider: record.provider, pid: agent.pid, sessionId: record.sessionId, cwd: record.cwd };
 		}
+		if (initial && this.initialSession === initial) {
+			return { ...initial, pid: agent.pid, fromAgentHistory: true };
+		}
 		return { provider: agent.name === 'codex' ? 'codex' : 'claude', pid: agent.pid };
 	}
 
 	dispose(): void {
+		this.initialSession = undefined;
 		this.sessions.clear();
 		if (terminals.delete(this.id) && terminals.size === 0) {
 			listener?.close();

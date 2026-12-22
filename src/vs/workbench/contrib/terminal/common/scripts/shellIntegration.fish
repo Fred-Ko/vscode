@@ -258,24 +258,3 @@ end
 __vsc_esc P HasRichCommandDetection=True
 
 __preserve_fish_prompt
-
-# Keep interactive Codex sessions on this PTY when VSKode's SessionStart hook is installed.
-if set -q VSKODE_TERMINAL_ID; and not functions -q codex
-	set -l config "$HOME/.codex/hooks.json"
-	if set -q CODEX_HOME
-		set config "$CODEX_HOME/hooks.json"
-	end
-	if test -r "$config"; and command grep -Fq 'vskode-session-start-codex-v1' "$config"
-		function codex
-			if isatty stdin; and isatty stdout; and not string match -qr '^(--no-daemon|--remote(=.*)?|--cloud|agents|app-server|exec|remote-control|--help|-h|--version|-V)$' -- $argv
-				if not set -q argv[1]; or not string match -qr '^(agents|app|app-server|archive|completion|debug|delete|doctor|exec|exec-server|features|help|install|login|logout|mcp|migrate-nfs-db|migrate-rollouts|plugin|queue|remote-control|review|sandbox|unarchive|update)$' -- $argv[1]
-					if command codex --help 2>/dev/null | command grep -q -- '--no-daemon'
-						command codex --no-daemon $argv
-						return
-					end
-				end
-			end
-			command codex $argv
-		end
-	end
-end

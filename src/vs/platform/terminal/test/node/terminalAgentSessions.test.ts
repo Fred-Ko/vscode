@@ -7,10 +7,43 @@ import assert from 'assert';
 import { existsSync } from 'fs';
 import { isWindows } from '../../../../base/common/platform.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { foregroundAgent, TerminalAgentSessions } from '../../node/terminalAgentSessions.js';
+import { agentHistorySession, foregroundAgent, TerminalAgentSessions } from '../../node/terminalAgentSessions.js';
 
 suite('Terminal Agent Session PTY', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
+
+	const id = '62ed3981-8c0b-4076-979a-4a65d14fbc7d';
+	const cwd = '/work/project with spaces';
+	for (const provider of ['codex', 'claude'] as const) {
+		const env = { VSKODE_AGENT_SOURCE: 'agent-history', VSKODE_AGENT_PROVIDER: provider, VSKODE_AGENT_SESSION_ID: id };
+		const launch = { executable: '/bin/' + provider, args: [provider === 'codex' ? 'resume' : '--resume', id], env };
+
+		test(provider + ' accepts the exact per-terminal Agent History resume target', () => {
+			assert.deepStrictEqual(agentHistorySession(launch, cwd), { provider, sessionId: id, cwd });
+			assert.deepStrictEqual(agentHistorySession({ ...launch, env: { ...env, VSKODE_AGENT_SESSION_ID: id.toUpperCase() } }, cwd), { provider, sessionId: id, cwd });
+		});
+
+		test(provider + ' rejects mismatched, inherited or missing metadata', () => {
+			for (const change of [
+				{ VSKODE_AGENT_SOURCE: 'external' },
+				{ VSKODE_AGENT_PROVIDER: 'unknown' },
+				{ VSKODE_AGENT_SESSION_ID: null },
+				{ VSKODE_AGENT_SESSION_ID: id + '; echo test' },
+				{ VSKODE_AGENT_SESSION_ID: '06266daf-d45e-48fd-a7c2-a7c2ff18ab1c' }
+			]) {
+				assert.strictEqual(agentHistorySession({ ...launch, env: { ...env, ...change } }, cwd), undefined);
+			}
+			assert.strictEqual(agentHistorySession({ ...launch, env: undefined }, cwd), undefined);
+			assert.strictEqual(agentHistorySession({ ...launch, executable: '/bin/zsh' }, cwd), undefined);
+			assert.strictEqual(agentHistorySession(launch, 'relative'), undefined);
+		});
+
+		test(provider + ' never assigns the parent ID to a fork, new chat or handoff', () => {
+			for (const args of [[], ['fork', id], ['--resume', id, '--fork-session'], ['handoff'], ['resume', '--last'], 'resume ' + id]) {
+				assert.strictEqual(agentHistorySession({ ...launch, args }, cwd), undefined);
+			}
+		});
+	}
 
 	const shell = { pid: 101, parent: 1, group: 101, foreground: 202, tty: 'pts/0', started: 'start', name: 'zsh' };
 	const agent = { ...shell, pid: 202, parent: 101, group: 202, name: 'codex' };

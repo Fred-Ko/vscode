@@ -20,8 +20,9 @@ VSKode는 현재 터미널에서 실행 중인 Codex 또는 Claude Code의 저�
 ## 사용과 제약
 
 - 위쪽 또는 아래쪽 터미널 패널에서 **Terminal: Fork Agent Session to the Right**를 실행합니다. macOS는 `⌘⌥⇧F`, Linux는 `Ctrl+Alt+Shift+F`입니다.
-- Codex의 공유 서버는 처음 시작된 터미널 환경을 유지할 수 있습니다. 셸 통합이 활성화된 Bash, Zsh, Fish에서 Codex 훅이 등록된 경우 대화형 실행에 `--no-daemon`을 적용합니다. 기존 사용자 함수와 별칭이 우선합니다. 셸 통합을 끈 경우 지원 버전에서 `codex --no-daemon`을 직접 사용합니다. 공유 서버 전용 기능은 `codex agents` 등 기존 명령으로 사용합니다.
-- Powerlevel10k가 기본 프롬프트 통합을 대신해도 VSKode의 Codex 연결 설정은 유지됩니다. SSH에서 업데이트할 때는 접속을 시작하는 컴퓨터의 VSKode도 업데이트하고, 원격 창을 다시 연결한 뒤 새 터미널을 엽니다.
+- Agent History 0.6.0 이상은 터미널을 만들 때 `VSKODE_AGENT_SOURCE=agent-history`, `VSKODE_AGENT_PROVIDER`, `VSKODE_AGENT_SESSION_ID`를 전달합니다. VSKode는 직접 실행한 CLI의 종류와 재개 인수가 일치할 때만 해당 터미널의 초기 대화로 연결합니다. 새 대화나 분기에는 부모 ID를 사용하지 않습니다.
+- 실시간 훅이나 Codex 잠금 파일에서 다른 ID가 확인되면 초기 연결은 폐기합니다. 공유 서버가 대화 전환을 알리지 않으면 처음 연 대화가 계속 선택될 수 있습니다. 이 경우 Agent History에서 원하는 대화를 새 터미널에 여세요. 새 분기 ID를 확인할 수 없는 경우에는 오른쪽 터미널에서 결과를 확인합니다.
+- Codex의 공유 서버 사용 여부와 개인 셸 설정은 바꾸지 않습니다. SSH에서는 접속을 시작하는 컴퓨터의 VSKode를 업데이트하고 원격 호스트의 Agent History 버전을 확인한 뒤 새 터미널을 엽니다.
 - Codex가 같은 대화에 대한 두 번째 쓰기를 잠글 수 있습니다. 현재 연결을 식별할 수 없고 실행 명령에 원본 UUID가 명시된 경우에는 해당 대화를 분기해도 되는지 확인합니다. ID를 확인할 수 없으면 임의의 최근 대화를 선택하지 않습니다.
 - CLI의 저장 시점에 따라 마지막 입력이 포함되지 않을 수 있습니다. 첫 메시지 전에는 저장된 대화가 없어 분기하지 못할 수 있습니다. 새 세션이 바로 확인되지 않으면 오른쪽 터미널의 인증 또는 신뢰 안내를 확인합니다.
 - [Codex 훅](https://developers.openai.com/codex/hooks/)과 [Claude Code 훅](https://code.claude.com/docs/en/hooks)의 설정 및 승인 정책을 따릅니다.

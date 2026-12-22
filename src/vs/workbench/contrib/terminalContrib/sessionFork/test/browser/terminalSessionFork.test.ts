@@ -98,7 +98,7 @@ suite('Terminal Agent Session', () => {
 	});
 
 	test('uses native fork commands with validated session IDs only', () => {
-		assert.strictEqual(getSessionForkCommand(session), `codex --no-daemon fork ${id}`);
+		assert.strictEqual(getSessionForkCommand(session), `codex fork ${id}`);
 		assert.strictEqual(getSessionForkCommand({ ...session, provider: 'claude' }), `claude --resume ${id} --fork-session`);
 		assert.strictEqual(getSessionForkCommand(undefined), undefined);
 		for (const sessionId of ['--last', id + ';whoami', id + '\n', '$USER', '']) {

@@ -59,7 +59,7 @@ for (const [action, id, title] of [
 			};
 			const options = (['codex', 'claude'] as const).map(provider => ({
 				provider, label: agentNames[provider], description: resources[provider].path,
-				detail: provider === 'codex' && action === 'install' ? localize('codexDetail', "SessionStart · Use --no-daemon in VSKode interactive shells. Review the hook in /hooks.") : 'SessionStart'
+				detail: provider === 'codex' && action === 'install' ? localize('codexDetail', "SessionStart · Review the hook in /hooks. Your Codex launch options are preserved.") : 'SessionStart'
 			}));
 			const selected = action === 'status' ? options : await quickInput.pick(options, {
 				title: localize('hookPicker', "{0} · {1}", title.value, authority ?? localize('localHost', "Local")),
@@ -87,10 +87,12 @@ for (const [action, id, title] of [
 			}
 			if (action === 'status' && active) {
 				const session = await active.getAgentSession().catch(() => undefined);
-				if (session && getSessionForkCommand(session)) {
+				if (session && typeof session === 'object' && 'sessionId' in session && session.fromAgentHistory && getSessionForkCommand(session)) {
+					details.push(localize('historyConnected', "Agent History에서 연 {0} 대화 · {1}", agentNames[session.provider], session.sessionId));
+				} else if (session && getSessionForkCommand(session)) {
 					details.push(localize('agentConnected', "현재 터미널에서 {0} 세션을 확인했습니다.", agentNames[session.provider]));
 				} else if (session?.provider === 'codex') {
-					details.push(localize('codexNotLinked', "Codex는 실행 중이지만 세션 ID를 확인하지 못했습니다. 공유 서버를 사용하는 경우 새 터미널에서 codex --no-daemon을 실행하세요."));
+					details.push(localize('codexNotLinked', "Codex가 실행 중이지만 세션이 연결되지 않았습니다. Agent History 0.6.0 이상에서 대화를 다시 열거나 /hooks에서 승인을 확인하세요."));
 				} else {
 					details.push(localize('agentDisconnected', "현재 터미널에 연결된 세션이 없습니다."));
 				}
@@ -141,7 +143,7 @@ async function verifyFork(split: ITerminalInstance, source: ITerminalAgentSessio
 			return;
 		}
 	}
-	notifications.warn(localize('forkUnverified', "새 세션을 확인하지 못했습니다. 오른쪽 터미널의 승인 요청이나 오류를 확인하세요."));
+	notifications.warn(localize('forkUnverified', "분기 명령을 보냈지만 새 세션 ID를 확인하지 못했습니다. 오른쪽 터미널에서 결과를 확인하세요."));
 }
 
 registerActiveInstanceAction({

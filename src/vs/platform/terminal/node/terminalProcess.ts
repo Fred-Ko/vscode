@@ -17,7 +17,7 @@ import { localize } from '../../../nls.js';
 import { ILogService, LogLevel } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
 import { FlowControlConstants, IShellLaunchConfig, ITerminalChildProcess, ITerminalLaunchError, IProcessProperty, IProcessPropertyMap, ProcessPropertyType, TerminalShellType, IProcessReadyEvent, ITerminalProcessOptions, PosixShellType, IProcessReadyWindowsPty, GeneralShellType, ITerminalLaunchResult } from '../common/terminal.js';
-import { TerminalAgentSessions } from './terminalAgentSessions.js';
+import { agentHistorySession, TerminalAgentSessions } from './terminalAgentSessions.js';
 import { ChildProcessMonitor } from './childProcessMonitor.js';
 import { getShellIntegrationInjection, IShellIntegrationConfigInjection, sanitizeEnvForLogging } from './terminalEnvironment.js';
 import { WindowsShellHelper } from './windowsShellHelper.js';
@@ -322,7 +322,8 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 		const sanitizedOptions = { ...options, env: sanitizeEnvForLogging(options.env as IProcessEnvironment | undefined) };
 		this._logService.trace('node-pty.IPty#spawn', shellLaunchConfig.executable, args, sanitizedOptions);
 		if ((isMacintosh || isLinux) && options.env && !shellLaunchConfig.strictEnv && !shellLaunchConfig.isFeatureTerminal) {
-			this._agentSessions = this._register(new TerminalAgentSessions(() => this._ptyProcess?.pid));
+			const initialSession = agentHistorySession(shellLaunchConfig, this._initialCwd);
+			this._agentSessions = this._register(new TerminalAgentSessions(() => this._ptyProcess?.pid, initialSession));
 			this._agentSessions.attach(options.env);
 		}
 		const ptyProcess = spawn(shellLaunchConfig.executable!, args, options);

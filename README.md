@@ -53,7 +53,7 @@ VSKode를 설치하면 **Extension Hub**, **Open Remote - SSH**, **Sort lines**�
 
 **Agent Session: Check Hooks Status**로 등록 상태와 현재 터미널의 연결을 확인합니다. **Agent Session: Uninstall Hooks**로 선택한 프로그램의 VSKode 훅을 제거합니다. SSH 원격 터미널은 연결한 호스트에서 따로 설치합니다.
 
-공유 서버에서 터미널이 뒤섞이지 않도록 훅을 설치한 새 Bash·Zsh·Fish 터미널에서는 대화형 Codex에 `--no-daemon`을 적용합니다. [설치 범위와 분기 동작](src/vs/workbench/contrib/terminalContrib/sessionFork/README.md)
+Agent History 0.6.0 이상에서 연 대화는 터미널별로 전달된 재개 정보를 사용합니다. Codex의 기본 공유 서버와 사용자 실행 옵션을 유지합니다. [설치 범위와 분기 동작](src/vs/workbench/contrib/terminalContrib/sessionFork/README.md)
 
 ## 편집기와 탐색기
 

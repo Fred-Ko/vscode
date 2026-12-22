@@ -48,8 +48,8 @@ class SessionForkZshTest(unittest.TestCase):
                 os.close(master)
             return (home / 'result').read_text().splitlines()
 
-    def test_theme_keeps_session_mapping(self):
-        self.assertEqual(self.launch(), ['--no-daemon', '--yolo', 'resume', SESSION])
+    def test_theme_keeps_codex_options(self):
+        self.assertEqual(self.launch(), ['--yolo', 'resume', SESSION])
 
     def test_opt_out_keeps_original_command(self):
         self.assertEqual(self.launch(installed=False), ['--yolo', 'resume', SESSION])

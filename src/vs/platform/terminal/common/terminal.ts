@@ -265,6 +265,8 @@ export interface ITerminalAgentProcess {
 }
 
 export interface ITerminalAgentSession extends ITerminalAgentProcess {
+	/** Initial resume target verified against the direct CLI launch, not a live hook. */
+	readonly fromAgentHistory?: boolean;
 	readonly sessionId: string;
 	readonly cwd: string;
 }
