@@ -9,13 +9,10 @@ import { Schemas } from '../../../../../base/common/network.js';
 import { OperatingSystem } from '../../../../../base/common/platform.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
-import { requestedSession } from '../../../../../platform/terminal/common/agentResume.js';
-import { TerminalCapability } from '../../../../../platform/terminal/common/capabilities/capabilities.js';
 import { type ITerminalAgentSession, TerminalLocation } from '../../../../../platform/terminal/common/terminal.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../common/views.js';
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
@@ -27,7 +24,7 @@ import { registerActiveInstanceAction, registerTerminalAction } from '../../../t
 import { TERMINAL_VIEW_ID, TerminalCommandId } from '../../../terminal/common/terminal.js';
 import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey.js';
 import { agentNames, manageSessionHook } from './agentSessionHooks.js';
-import { getSessionForkCommand, isNewSession, launchSessionFork, sameSession } from './terminalSessionFork.js';
+import { directForkLaunch, getSessionForkCommand, isNewSession, launchSessionFork, resolveForkSession, sameSession } from './terminalSessionFork.js';
 
 const category = localize2('agentSessionCategory', "Agent Session");
 for (const [action, id, title] of [
@@ -86,13 +83,13 @@ for (const [action, id, title] of [
 				}
 			}
 			if (action === 'status' && active) {
-				const session = await active.getAgentSession().catch(() => undefined);
-				if (session && typeof session === 'object' && 'sessionId' in session && session.fromAgentHistory && getSessionForkCommand(session)) {
+				const session = await resolveForkSession(active).catch(() => undefined);
+				if (session?.fromAgentHistory && getSessionForkCommand(session)) {
 					details.push(localize('historyConnected', "Agent History에서 연 {0} 대화 · {1}", agentNames[session.provider], session.sessionId));
 				} else if (session && getSessionForkCommand(session)) {
 					details.push(localize('agentConnected', "현재 터미널에서 {0} 세션을 확인했습니다.", agentNames[session.provider]));
-				} else if (session?.provider === 'codex') {
-					details.push(localize('codexNotLinked', "Codex가 실행 중이지만 세션이 연결되지 않았습니다. Agent History 0.6.0 이상에서 대화를 다시 열거나 /hooks에서 승인을 확인하세요."));
+				} else if ((await active.getAgentSession().catch(() => undefined))?.provider === 'codex') {
+					details.push(localize('codexNotLinked', "Codex가 실행 중이지만 세션이 연결되지 않았습니다. Agent History에서 대화를 열거나 /hooks에서 승인을 확인하세요."));
 				} else {
 					details.push(localize('agentDisconnected', "현재 터미널에 연결된 세션이 없습니다."));
 				}
@@ -112,22 +109,6 @@ for (const [action, id, title] of [
 	});
 }
 
-async function lookup(source: ITerminalInstance): Promise<{ session: ITerminalAgentSession; needsConfirmation: boolean } | undefined> {
-	const agent = await source.getAgentSession(true);
-	if (!agent || typeof agent !== 'object') {
-		return undefined;
-	}
-	if ('sessionId' in agent) {
-		return { session: agent, needsConfirmation: false };
-	}
-	if (agent.resumeTarget) {
-		return { session: { ...agent, ...agent.resumeTarget }, needsConfirmation: true };
-	}
-	const sessionId = requestedSession(agent, source.capabilities.get(TerminalCapability.CommandDetection)?.executingCommand);
-	const cwd = sessionId && await source.getCwdResource();
-	return sessionId && cwd ? { session: { ...agent, sessionId, cwd: cwd.path }, needsConfirmation: true } : undefined;
-}
-
 const pending = new Set<ITerminalInstance>();
 
 /** Only check during a user-requested fork. The CLI may display a trust prompt before starting. */
@@ -139,11 +120,11 @@ async function verifyFork(split: ITerminalInstance, source: ITerminalAgentSessio
 		}
 		const current = await split.getAgentSession();
 		if (isNewSession(source, current)) {
-			notifications.info(localize('agentForkComplete', "{0} 대화를 새 세션으로 복제했습니다.", agentNames[source.provider]));
+			notifications.status(localize('agentForkComplete', "{0} 대화를 새 세션으로 복제했습니다.", agentNames[source.provider]), { hideAfter: 4000 });
 			return;
 		}
 	}
-	notifications.warn(localize('forkUnverified', "분기 명령을 보냈지만 새 세션 ID를 확인하지 못했습니다. 오른쪽 터미널에서 결과를 확인하세요."));
+	notifications.status(localize('forkUnverified', "새 세션 ID를 확인하지 못했습니다. 오른쪽 터미널에서 결과를 확인하세요."), { hideAfter: 6000 });
 }
 
 registerActiveInstanceAction({
@@ -156,7 +137,6 @@ registerActiveInstanceAction({
 	},
 	run: async (source, services, accessor) => {
 		const notifications = accessor.get(INotificationService);
-		const dialogs = accessor.get(IDialogService);
 		const layout = accessor.get(IWorkbenchLayoutService);
 		const views = accessor.get(IViewDescriptorService);
 		const files = accessor.get(IFileService);
@@ -169,32 +149,27 @@ registerActiveInstanceAction({
 		}
 		pending.add(source);
 		try {
-			const match = await lookup(source);
-			const session = match?.session;
+			const session = await resolveForkSession(source);
 			const command = getSessionForkCommand(session);
 			if (!session || !command) {
-				notifications.info(localize('agentSessionNotFound', "실행 중인 세션을 확인할 수 없습니다. Agent Session: Check Hooks Status를 확인하고 새 터미널에서 CLI를 실행하세요."));
-				return;
-			}
-			if (match.needsConfirmation && !(await dialogs.confirm({
-				message: localize('confirmRequestedSession', "분기할 대화를 확인해 주세요."),
-				detail: localize('requestedSessionDetail', "현재 세션을 확인할 수 없습니다. 처음 실행할 때 지정한 {0} 대화 {1}에서 분기할까요?", agentNames[session.provider], session.sessionId),
-				primaryButton: localize('confirmFork', "Fork Session")
-			})).confirmed) {
+				notifications.warn(localize('agentSessionNotFound', "이 터미널에 연결된 대화 ID가 없습니다. Agent History에서 대화를 열거나 CLI의 SessionStart 훅을 확인하세요."));
 				return;
 			}
 			const cwd = source.remoteAuthority ? URI.from({ scheme: Schemas.vscodeRemote, authority: source.remoteAuthority, path: session.cwd }) : URI.file(session.cwd);
-			if (!(await files.stat(cwd)).isDirectory || !sameSession(session, (await lookup(source))?.session) || source.isDisposed || services.service.activeInstance !== source) {
+			if (!(await files.stat(cwd)).isDirectory || !sameSession(session, await resolveForkSession(source)) || source.isDisposed || source.exitCode !== undefined || services.service.activeInstance !== source) {
 				notifications.info(localize('agentSessionChanged', "터미널의 작업 폴더 또는 현재 세션을 확인하지 못했습니다."));
 				return;
 			}
-			const split = await services.service.createTerminal({ location: { parentTerminal: source }, cwd });
+			const config = directForkLaunch(source.shellLaunchConfig, session);
+			const split = await services.service.createTerminal({ config, location: { parentTerminal: source }, cwd });
 			if (source.remoteAuthority !== split.remoteAuthority || source.isDisposed || split.isDisposed) {
 				notifications.warn(localize('targetChanged', "터미널 연결이 변경되어 복제를 중단했습니다."));
 				return;
 			}
 			await services.service.focusInstance(split);
-			await launchSessionFork(split, command);
+			if (!config) {
+				await launchSessionFork(split, command);
+			}
 			await verifyFork(split, session, notifications);
 		} catch {
 			notifications.warn(localize('forkFailed', "터미널 세션을 복제할 수 없습니다. 터미널 프로세스와 작업 폴더를 확인하세요."));

@@ -10,11 +10,13 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { FileOperationError, FileOperationResult, type IFileService } from '../../../../../../platform/files/common/files.js';
 import { requestedSession } from '../../../../../../platform/terminal/common/agentResume.js';
+import { TerminalCapabilityStore } from '../../../../../../platform/terminal/common/capabilities/terminalCapabilityStore.js';
+import type { IShellLaunchConfig, ITerminalAgentProcess, ITerminalAgentSession } from '../../../../../../platform/terminal/common/terminal.js';
 import { editSessionHook, manageSessionHook, sessionStartCommand } from '../../browser/agentSessionHooks.js';
-import { getSessionForkCommand, isNewSession, launchSessionFork, sameSession } from '../../browser/terminalSessionFork.js';
+import { directForkLaunch, getSessionForkCommand, isNewSession, launchSessionFork, resolveForkSession, sameSession } from '../../browser/terminalSessionFork.js';
 
 suite('Terminal Agent Session', () => {
-	ensureNoDisposablesAreLeakedInTestSuite();
+	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
 	const id = '62ed3981-8c0b-4076-979a-4a65d14fbc7d';
 	const session = { provider: 'codex' as const, sessionId: id, cwd: '/work/directory with spaces', pid: 431 };
@@ -144,7 +146,67 @@ suite('Terminal Agent Session', () => {
 		assert.ok(split.isDisposed);
 	});
 
-	test('only offers explicit resume UUIDs from the matching CLI for manual confirmation', () => {
+	function source(shellLaunchConfig: IShellLaunchConfig, current?: ITerminalAgentProcess | ITerminalAgentSession) {
+		return {
+			shellLaunchConfig, processId: session.pid, exitCode: undefined, isDisposed: false,
+			capabilities: store.add(new TerminalCapabilityStore()),
+			async getAgentSession(includeResumeTarget?: boolean) {
+				assert.strictEqual(includeResumeTarget, true);
+				return current;
+			},
+			async getSpeculativeCwd() { return session.cwd; },
+			async getInitialCwd() { return session.cwd; }
+		};
+	}
+
+	for (const provider of ['codex', 'claude'] as const) {
+		const executable = '/opt/Agent Tools/' + provider;
+		const args = [provider === 'codex' ? 'resume' : '--resume', id];
+		const env = { VSKODE_AGENT_SOURCE: 'agent-history', VSKODE_AGENT_PROVIDER: provider, VSKODE_AGENT_SESSION_ID: id };
+		const name = `${provider} · ${id.slice(-8)}`;
+
+		test(provider + ' resolves a local or SSH Agent History launch without an active hook or visible ID', async () => {
+			for (const launch of [
+				{ executable, args, env, cwd: session.cwd },
+				{ executable, args, name, cwd: URI.from({ scheme: 'vscode-remote', authority: 'ssh-remote+work', path: session.cwd }) }
+			]) {
+				const terminal = source(launch);
+				const selected = await resolveForkSession(terminal);
+				assert.deepStrictEqual(selected, { ...session, provider, fromAgentHistory: true });
+				assert.deepStrictEqual(directForkLaunch(launch, selected!), {
+					executable, args: provider === 'codex' ? ['fork', id] : ['--resume', id, '--fork-session']
+				});
+				assert.strictEqual(await resolveForkSession({ ...terminal, isDisposed: true }), undefined);
+				assert.strictEqual(await resolveForkSession({ ...terminal, exitCode: 0 }), undefined);
+			}
+		});
+
+		test(provider + ' follows a newer live conversation and rejects conflicting startup targets', async () => {
+			const launch = { executable, args, env };
+			const live = { ...session, provider, sessionId: '06266daf-d45e-48fd-a7c2-a7c2ff18ab1c' };
+			assert.deepStrictEqual(await resolveForkSession(source(launch, live)), live);
+			assert.ok(directForkLaunch(launch, live)?.args?.includes(live.sessionId));
+			const conflict = { provider, pid: live.pid, resumeTarget: { sessionId: live.sessionId, cwd: live.cwd } };
+			assert.strictEqual(await resolveForkSession(source(launch, conflict)), undefined);
+			assert.strictEqual(await resolveForkSession(source(launch, { provider, pid: live.pid + 1 })), undefined);
+			assert.strictEqual(await resolveForkSession(source(launch, { provider: provider === 'codex' ? 'claude' : 'codex', pid: live.pid })), undefined);
+			assert.strictEqual(await resolveForkSession(source({ executable, args: ['fork', id], env, name })), undefined);
+			assert.strictEqual(await resolveForkSession(source({ executable, args: ['--resume', id, '--fork-session'], name })), undefined);
+		});
+	}
+
+	test('an explicit foreground resume resolves automatically without shell integration or a reported cwd', async () => {
+		const launch = { executable: '/bin/zsh' };
+		const older = { provider: session.provider, pid: session.pid, resumeTarget: { sessionId: id, cwd: session.cwd } };
+		assert.deepStrictEqual(await resolveForkSession(source(launch, older)), session);
+		const sameId = await resolveForkSession(source(launch, { ...older, pid: 712, resumeTarget: { sessionId: id } }));
+		assert.deepStrictEqual(sameId, { ...session, pid: 712 });
+		assert.ok(!sameSession(session, sameId));
+		assert.strictEqual(directForkLaunch(launch, session), undefined);
+		assert.strictEqual(await resolveForkSession(source(launch, { provider: 'codex', pid: 712 })), undefined);
+	});
+
+	test('accepts only explicit resume UUIDs from the matching CLI', () => {
 		for (const command of ['codex resume ', 'cdx resume ', 'codex --yolo resume ', '/opt/bin/codex --no-daemon --yolo resume ']) {
 			assert.strictEqual(requestedSession(session, command + id), id);
 		}
@@ -152,6 +214,7 @@ suite('Terminal Agent Session', () => {
 		assert.strictEqual(getSessionForkCommand(pending), undefined);
 		assert.ok(!isNewSession(session, pending));
 		assert.strictEqual(requestedSession({ ...session, provider: 'claude' }, 'claude -r ' + id), id);
+		assert.strictEqual(requestedSession({ ...session, provider: 'claude' }, '/opt/bin/claude --resume ' + id), id);
 		for (const line of ['codex resume --last', 'codex --remote x resume ' + id, 'codex --yolo resume ' + id + ' prompt', 'codex --yolo\nresume ' + id, 'claude -r ' + id, 'codex resume ' + id + ' | cat', 'echo ' + id, 'codex fork ' + id, undefined]) {
 			assert.strictEqual(requestedSession(session, line), undefined);
 		}

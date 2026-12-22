@@ -47,13 +47,17 @@ VSKode를 설치하면 **Extension Hub**, **Open Remote - SSH**, **Sort lines**�
 
 ![검색 지연을 분석한 뒤 원본에서는 인덱스를 적용하고 새 세션에서는 캐시를 검토하는 예시](docs/session-fork.svg)
 
+Agent History에서 대화를 열었다면 해당 터미널에 포커스를 두고 바로 단축키를 누르세요. 로컬과 SSH 모두 화면에 세션 ID가 없어도 별도 확인 없이 오른쪽에 분기합니다. Agent History에서 재개한 대화는 훅을 따로 설치할 필요가 없습니다.
+
+터미널에서 CLI를 직접 실행하는 경우에는 다음과 같이 연결합니다.
+
 1. 명령 팔레트에서 **Agent Session: Install Hooks**를 실행합니다. Codex와 Claude Code 중 사용할 항목만 선택합니다.
 2. 새 터미널에서 평소처럼 `codex` 또는 `claude`를 실행합니다. Codex가 훅 검토를 요청하면 `/hooks`에서 VSKode 항목을 검토하고 승인합니다.
 3. 복제할 대화가 실행 중인 터미널에 포커스를 두고 위 단축키를 누릅니다. 화면에 세션 ID가 보이지 않거나 위로 스크롤한 상태에서도 동작합니다.
 
 **Agent Session: Check Hooks Status**로 등록 상태와 현재 터미널의 연결을 확인합니다. **Agent Session: Uninstall Hooks**로 선택한 프로그램의 VSKode 훅을 제거합니다. SSH 원격 터미널은 연결한 호스트에서 따로 설치합니다.
 
-Agent History 0.6.0 이상에서 연 대화는 터미널별로 전달된 재개 정보를 사용합니다. Codex의 기본 공유 서버와 사용자 실행 옵션을 유지합니다. [설치 범위와 분기 동작](src/vs/workbench/contrib/terminalContrib/sessionFork/README.md)
+Agent History 0.5.0과 0.6.0의 터미널별 재개 정보를 지원합니다. Codex의 기본 공유 서버와 사용자 실행 옵션을 유지합니다. [설치 범위와 분기 동작](src/vs/workbench/contrib/terminalContrib/sessionFork/README.md)
 
 ## 편집기와 탐색기
 

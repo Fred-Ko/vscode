@@ -4,20 +4,78 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { isUUID } from '../../../../../base/common/uuid.js';
-import type { ITerminalAgentProcess, ITerminalAgentSession } from '../../../../../platform/terminal/common/terminal.js';
+import { agentHistoryResume, requestedSession } from '../../../../../platform/terminal/common/agentResume.js';
+import { TerminalCapability } from '../../../../../platform/terminal/common/capabilities/capabilities.js';
+import type { IShellLaunchConfig, ITerminalAgentProcess, ITerminalAgentSession } from '../../../../../platform/terminal/common/terminal.js';
 import type { ITerminalInstance } from '../../../terminal/browser/terminal.js';
 
-/** Only insert a checked, literal UUID into a new terminal. Older remote servers can return a shell type. */
-export function getSessionForkCommand(session: ITerminalAgentSession | ITerminalAgentProcess | undefined): string | undefined {
+type ForkSource = Pick<ITerminalInstance, 'getAgentSession' | 'getInitialCwd' | 'getSpeculativeCwd' | 'capabilities' | 'shellLaunchConfig' | 'processId' | 'isDisposed' | 'exitCode'>;
+
+/** A remote PTY may not have the launch metadata after a reconnect. Resolve the same
+ * terminal in both places and prefer its live session over the original resume request.
+ */
+export async function resolveForkSession(source: ForkSource): Promise<ITerminalAgentSession | undefined> {
+	const result = await source.getAgentSession(true);
+	if (source.isDisposed || source.exitCode !== undefined) {
+		return undefined;
+	}
+	if (result && typeof result === 'object' && 'sessionId' in result) {
+		return result;
+	}
+	const agent = result && typeof result === 'object' ? result : undefined;
+	const direct = agentHistoryResume(source.shellLaunchConfig);
+	const pid = agent?.pid ?? source.processId;
+	if (direct && pid) {
+		if (agent && agent.provider !== direct.provider) {
+			return undefined;
+		}
+		// A wrapper's child must independently report the same resume UUID.
+		if (agent?.resumeTarget ? agent.resumeTarget.sessionId.toLowerCase() !== direct.sessionId : pid !== source.processId) {
+			return undefined;
+		}
+		const cwd = source.shellLaunchConfig.cwd;
+		return {
+			provider: direct.provider, sessionId: direct.sessionId, pid, fromAgentHistory: true,
+			cwd: agent?.resumeTarget?.cwd || (typeof cwd === 'string' ? cwd : cwd?.path) || await source.getInitialCwd()
+		};
+	}
+	if (!agent) {
+		return undefined;
+	}
+	const sessionId = agent.resumeTarget?.sessionId ?? requestedSession(agent, source.capabilities.get(TerminalCapability.CommandDetection)?.executingCommand);
+	if (!sessionId) {
+		return undefined;
+	}
+	const cwd = agent.resumeTarget?.cwd || await source.getSpeculativeCwd() || await source.getInitialCwd();
+	return { provider: agent.provider, pid: agent.pid, sessionId, cwd };
+}
+
+/** Use the same CLI binary as Agent History. Never copy the parent's resume args or environment. */
+export function directForkLaunch(launch: IShellLaunchConfig, session: ITerminalAgentSession): IShellLaunchConfig | undefined {
+	const original = agentHistoryResume(launch);
+	const args = forkArguments(session);
+	if (!original || original.provider !== session.provider || !args) {
+		return undefined;
+	}
+	return { executable: original.executable, args };
+}
+
+/** Only use a checked, literal UUID. Older remote servers can return a shell type. */
+function forkArguments(session: ITerminalAgentSession | ITerminalAgentProcess | undefined): string[] | undefined {
 	if (!session || typeof session !== 'object' || !('sessionId' in session) || typeof session.sessionId !== 'string' || !isUUID(session.sessionId) ||
 		!Number.isSafeInteger(session.pid) || session.pid <= 1 || typeof session.cwd !== 'string' || !session.cwd.startsWith('/') || /[\0\r\n]/.test(session.cwd)) {
 		return undefined;
 	}
 	switch (session.provider) {
-		case 'codex': return `codex fork ${session.sessionId}`;
-		case 'claude': return `claude --resume ${session.sessionId} --fork-session`;
+		case 'codex': return ['fork', session.sessionId];
+		case 'claude': return ['--resume', session.sessionId, '--fork-session'];
 		default: return undefined;
 	}
+}
+
+export function getSessionForkCommand(session: ITerminalAgentSession | ITerminalAgentProcess | undefined): string | undefined {
+	const args = forkArguments(session);
+	return session && args ? [session.provider, ...args].join(' ') : undefined;
 }
 
 export function sameSession(a: ITerminalAgentSession, b: ITerminalAgentSession | undefined): boolean {

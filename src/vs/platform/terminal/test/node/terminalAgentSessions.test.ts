@@ -23,6 +23,15 @@ suite('Terminal Agent Session PTY', () => {
 			assert.deepStrictEqual(agentHistorySession({ ...launch, env: { ...env, VSKODE_AGENT_SESSION_ID: id.toUpperCase() } }, cwd), { provider, sessionId: id, cwd });
 		});
 
+		test(provider + ' accepts an older Agent History terminal only with the complete matching resume argv', () => {
+			const legacy = { ...launch, env: undefined, name: `${provider} · ${id.slice(-8)}` };
+			assert.deepStrictEqual(agentHistorySession(legacy, cwd), { provider, sessionId: id, cwd });
+			assert.strictEqual(agentHistorySession({ ...legacy, args: undefined }, cwd), undefined);
+			assert.strictEqual(agentHistorySession({ ...legacy, args: ['fork', id] }, cwd), undefined);
+			assert.strictEqual(agentHistorySession({ ...legacy, name: provider + ' · 00000000' }, cwd), undefined);
+			assert.strictEqual(agentHistorySession({ ...legacy, env: { ...env, VSKODE_AGENT_SESSION_ID: null } }, cwd), undefined);
+		});
+
 		test(provider + ' rejects mismatched, inherited or missing metadata', () => {
 			for (const change of [
 				{ VSKODE_AGENT_SOURCE: 'external' },

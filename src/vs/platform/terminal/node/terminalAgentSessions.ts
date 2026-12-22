@@ -11,7 +11,7 @@ import { basename, isAbsolute, join } from 'path';
 import { promisify } from 'util';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 import { isUUID } from '../../../base/common/uuid.js';
-import { requestedSession } from '../common/agentResume.js';
+import { agentHistoryResume, requestedSession } from '../common/agentResume.js';
 import type { IShellLaunchConfig, ITerminalAgentProcess, ITerminalAgentSession } from '../common/terminal.js';
 
 const execute = promisify(execFile);
@@ -32,19 +32,9 @@ type LaunchSession = Pick<ITerminalAgentSession, 'provider' | 'sessionId' | 'cwd
 /** Only accept explicit per-terminal metadata matching Agent History's direct resume invocation.
  * A shell, a new conversation or a fork must never inherit the parent's session.
  */
-export function agentHistorySession(launch: Pick<IShellLaunchConfig, 'env' | 'executable' | 'args'>, cwd: string): LaunchSession | undefined {
-	const { env, executable, args } = launch;
-	if (env?.VSKODE_AGENT_SOURCE !== 'agent-history' || !executable || !Array.isArray(args) || args.length !== 2) {
-		return undefined;
-	}
-	const provider = env.VSKODE_AGENT_PROVIDER;
-	const id = env.VSKODE_AGENT_SESSION_ID;
-	if ((provider !== 'codex' && provider !== 'claude') || basename(executable) !== provider ||
-		typeof id !== 'string' || !isUUID(id) || !isAbsolute(cwd) || /[\0\r\n]/.test(cwd) ||
-		args[0] !== (provider === 'codex' ? 'resume' : '--resume') || args[1]?.toLowerCase() !== id.toLowerCase()) {
-		return undefined;
-	}
-	return { provider, sessionId: id.toLowerCase(), cwd };
+export function agentHistorySession(launch: Pick<IShellLaunchConfig, 'name' | 'env' | 'executable' | 'args'>, cwd: string): LaunchSession | undefined {
+	const target = agentHistoryResume(launch);
+	return target && isAbsolute(cwd) && !/[\0\r\n]/.test(cwd) ? { provider: target.provider, sessionId: target.sessionId, cwd } : undefined;
 }
 
 /** The process tree must not include arguments or environment variables. */
@@ -109,15 +99,15 @@ async function codexFiles(pid: number): Promise<{ sessionId?: string; cwd: strin
 	return cwd ? { sessionId: ids.size === 1 ? [...ids][0] : undefined, cwd } : undefined;
 }
 
-/** Only when a user requests a fork and the foreground Codex has no live binding.
+/** Only when a user requests a fork and the foreground CLI has no live binding.
  * Powerlevel10k can omit command detection, and a locked resume has no SessionStart.
  * Inspect just this process, never log its arguments or send them to the renderer.
  */
-async function explicitResume(pid: number): Promise<string | undefined> {
-	const { stdout } = await execute('/bin/ps', ['-ww', '-p', String(pid), '-o', 'command='], {
+async function explicitResume(agent: ITerminalAgentProcess): Promise<string | undefined> {
+	const { stdout } = await execute('/bin/ps', ['-ww', '-p', String(agent.pid), '-o', 'command='], {
 		env: { LC_ALL: 'C' }, maxBuffer: 2048, timeout: 1500
 	});
-	return requestedSession({ provider: 'codex', pid }, stdout);
+	return requestedSession(agent, stdout);
 }
 
 interface HookMessage {
@@ -252,26 +242,27 @@ export class TerminalAgentSessions implements IDisposable {
 		// Bind only to the original PTY process, never to another CLI started below it.
 		const initial = agent.pid === pid && this.initialSession?.provider === agent.name ? this.initialSession : undefined;
 		const record = this.sessions.get(agent.pid);
-		if (agent.name === 'codex') {
-			const held = await codexFiles(agent.pid).catch(() => undefined);
-			if (held?.sessionId) {
-				this.initialSession = undefined;
-				return { provider: 'codex', pid: agent.pid, sessionId: held.sessionId, cwd: held.sessionId === record?.sessionId ? record.cwd : held.cwd };
-			}
-			if (includeResumeTarget && held && !record && !initial) {
-				const id = await explicitResume(agent.pid).catch(() => undefined);
-				if (id) {
-					return { provider: 'codex', pid: agent.pid, resumeTarget: { sessionId: id, cwd: held.cwd } };
-				}
-			}
+		const held = agent.name === 'codex' ? await codexFiles(agent.pid).catch(() => undefined) : undefined;
+		if (held?.sessionId) {
+			this.initialSession = undefined;
+			return { provider: 'codex', pid: agent.pid, sessionId: held.sessionId, cwd: held.sessionId === record?.sessionId ? record.cwd : held.cwd };
 		}
-		if (record?.provider === agent.name) {
-			return { provider: record.provider, pid: agent.pid, sessionId: record.sessionId, cwd: record.cwd };
+		// A hook can finish while lsof is running.
+		const live = this.sessions.get(agent.pid);
+		if (live?.provider === agent.name && live.started === agent.started) {
+			return { provider: live.provider, pid: agent.pid, sessionId: live.sessionId, cwd: live.cwd };
 		}
 		if (initial && this.initialSession === initial) {
 			return { ...initial, pid: agent.pid, fromAgentHistory: true };
 		}
-		return { provider: agent.name === 'codex' ? 'codex' : 'claude', pid: agent.pid };
+		const foreground: ITerminalAgentProcess = { provider: agent.name === 'codex' ? 'codex' : 'claude', pid: agent.pid };
+		if (includeResumeTarget) {
+			const sessionId = await explicitResume(foreground).catch(() => undefined);
+			if (sessionId) {
+				return { ...foreground, resumeTarget: { sessionId, cwd: held?.cwd } };
+			}
+		}
+		return foreground;
 	}
 
 	dispose(): void {

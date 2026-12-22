@@ -260,8 +260,8 @@ export enum TerminalIpcChannels {
 export interface ITerminalAgentProcess {
 	readonly provider: 'codex' | 'claude';
 	readonly pid: number;
-	/** Explicit launch argument only. This may differ from the active session and always needs confirmation. */
-	readonly resumeTarget?: { readonly sessionId: string; readonly cwd: string };
+	/** Explicit resume UUID of this foreground CLI. A live session always takes precedence. */
+	readonly resumeTarget?: { readonly sessionId: string; readonly cwd?: string };
 }
 
 export interface ITerminalAgentSession extends ITerminalAgentProcess {
