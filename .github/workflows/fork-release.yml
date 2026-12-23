@@ -73,7 +73,7 @@ jobs:
   test-macos-signing:
     name: macOS 키체인 접근 회귀 검증
     if: github.repository == 'Fred-Ko/vscode'
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,7 +91,7 @@ jobs:
       matrix:
         include:
           - name: macOS ARM64
-            runner: macos-15-intel
+            runner: macos-26-intel
             target: darwin-arm64
             arch: arm64
             asset: macos-arm64
@@ -296,7 +296,7 @@ jobs:
       github.ref == 'refs/heads/main' && needs.validate.result == 'success' &&
       needs.test-macos-signing.result == 'success' &&
       (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.signing_run_id != '' && needs.build.result == 'skipped'))
-    runs-on: ${{ inputs.signing_run_id && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ inputs.signing_run_id && 'macos-26-intel' || 'macos-26' }}
     env:
       SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
     timeout-minutes: 30
