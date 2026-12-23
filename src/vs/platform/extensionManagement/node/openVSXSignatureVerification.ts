@@ -19,7 +19,7 @@ export function isOpenVSXGallery(serviceUrl: string | undefined): boolean {
 }
 
 async function readRegistryResponse(request: typeof nodeRequest, url: string, maxBytes: number): Promise<string> {
-	const response = await request({ url, followRedirects: 0, timeout: 15000, strictSSL: true }, CancellationToken.None);
+	const response = await request({ url, followRedirects: 0, timeout: 15000, strictSSL: true, callSite: 'openVSXSignatureVerification.readRegistryResponse' }, CancellationToken.None);
 	if (response.res.statusCode !== 200) {
 		response.stream.destroy();
 		throw new Error(`Open VSX returned HTTP ${response.res.statusCode}`);
