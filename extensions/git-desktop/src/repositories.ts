@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
 import type { API, Repository } from '../../git/src/api/git';
 import type { GitDesktopRepository, GitDesktopSnapshot, GitDesktopStash } from '../../../src/vs/workbench/contrib/gitDesktop/common/gitDesktopProtocol';
 import { changeTotals } from './diff';
-import { Git } from './git';
+import { Git, operations } from './git';
 
 const label = (root: string, recent = false): GitDesktopRepository => ({ name: path.basename(root) || root, root, recent });
 
@@ -108,12 +108,6 @@ export async function stashes(git: Git): Promise<GitDesktopStash[]> {
 	return result;
 }
 
-async function operations(git: Git): Promise<string | undefined> {
-	const dir = (await git.text(['rev-parse', '--absolute-git-dir'])).replace(/\r?\n$/, '');
-	const entries = new Set(await fs.readdir(dir));
-	return ['rebase-apply', 'rebase-merge', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'].find(name => entries.has(name));
-}
-
 export async function snapshot(api: API, requested?: string): Promise<GitDesktopSnapshot> {
 	const open = api.repositories.filter(r => !r.isUsingVirtualFileSystem);
 	const active = vscode.window.activeTextEditor?.document.uri;
@@ -133,12 +127,4 @@ export async function snapshot(api: API, requested?: string): Promise<GitDesktop
 	const remote = repository.state.HEAD?.upstream?.remote ?? remotes.find(r => r.name === 'origin')?.name ?? remotes[0]?.name ?? '';
 	const totals = await changeTotals(git, status.head, status.files);
 	return { ...status, current: label(root), remote, operation, author: author.trim(), stashes: stashList, lastFetch: fetchTime, totals };
-}
-
-export async function ensureReady(git: Git, revision: string) {
-	const [status, operation] = await Promise.all([git.status(), operations(git)]);
-	if (status.revision !== revision) {
-		throw new Error('저장소가 변경됐습니다. 새로 고친 목록을 확인한 뒤 다시 시도하세요.');
-	}
-	return { ...status, operation };
 }

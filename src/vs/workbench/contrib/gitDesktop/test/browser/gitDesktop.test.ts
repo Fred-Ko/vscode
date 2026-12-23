@@ -8,6 +8,7 @@ import * as sinon from 'sinon';
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -19,6 +20,7 @@ import { IEditorService } from '../../../../services/editor/common/editorService
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
+import { commitActions } from '../../browser/controls.js';
 import { GitDesktopService } from '../../browser/service.js';
 import type { GitDesktopFile, GitDesktopRequest, GitDesktopSnapshot } from '../../common/gitDesktopProtocol.js';
 import { changeRows, contextFiles, hunkAt, ignoreExtensions, included, parentFolders, remoteAction, repositoryWindowSetting, WindowChoice } from '../../common/model.js';
@@ -61,7 +63,8 @@ suite('Git Desktop', () => {
 		instantiation.stub(IViewsService, {});
 		instantiation.stub(IEditorService, {});
 		const service = disposables.add(instantiation.createInstance(GitDesktopService));
-		return { service, prompt, pick, openWindow, updateValue, error, target, executeCommand, state };
+		const clipboard = instantiation.stub(IClipboardService, {});
+		return { service, prompt, pick, openWindow, updateValue, error, target, executeCommand, state, clipboard };
 	}
 
 	for (const choice of ['newWindow', 'currentWindow'] as const) {
@@ -157,5 +160,23 @@ suite('Git Desktop', () => {
 		assert.strictEqual(remoteAction({ ...branch, ahead: 1 }), 'push');
 		assert.strictEqual(remoteAction({ ...branch, ahead: 1, behind: 1 }), 'pull');
 		assert.strictEqual(remoteAction({ ...branch, upstream: '' }), 'publish');
+	});
+
+	test('기록 메뉴의 마지막 빨간 항목은 우클릭한 커밋 ID만 보내며 리셋 방식을 미리 승인하지 않는다', async () => {
+		const { service, executeCommand, state, clipboard } = setupWindow('ask');
+		const id = 'b'.repeat(40);
+		const commit = { id, message: 'target', author: 'test', timestamp: 0, parents: [], refs: [] };
+		const current = { ...state, head: 'a'.repeat(40) };
+		const read = executeCommand.withArgs('_gitDesktop.request', sinon.match({ type: 'status' })).resolves(current);
+		const perform = executeCommand.withArgs('_gitDesktop.request', sinon.match({ type: 'action' })).resolves({});
+		await service.refresh();
+		const reset = commitActions(service, commit, clipboard).at(-1)!;
+		assert.strictEqual(reset.id, 'gitDesktop.reset');
+		assert.strictEqual(reset.enabled, true);
+		await reset.run();
+		assert.deepStrictEqual(perform.firstCall.args[1].action, { type: 'reset', id });
+		read.resolves({ ...current, branch: '' });
+		await service.refresh();
+		assert.strictEqual(commitActions(service, commit, clipboard).at(-1)?.enabled, false);
 	});
 });

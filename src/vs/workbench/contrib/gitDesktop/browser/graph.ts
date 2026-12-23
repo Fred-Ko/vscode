@@ -13,7 +13,7 @@ import { WorkbenchList } from '../../../../platform/list/browser/listService.js'
 import { historyItemRefColor, historyItemRemoteRefColor, renderSCMHistoryItemGraph, SWIMLANE_HEIGHT, SWIMLANE_WIDTH, toISCMHistoryItemViewModelArray } from '../../scm/browser/scmHistory.js';
 import { ISCMHistoryItemViewModel } from '../../scm/common/history.js';
 import type { GitDesktopCommit } from '../common/gitDesktopProtocol.js';
-import { action, button, commitActions, GitPane } from './controls.js';
+import { action, button, GitPane } from './controls.js';
 
 interface Row {
 	readonly commit: GitDesktopCommit;
@@ -109,7 +109,7 @@ export class GitGraphView extends GitPane {
 		this._register(this.list.onContextMenu(e => {
 			const commit = e.element?.commit;
 			if (commit) {
-				this.contextMenuService.showContextMenu({ getAnchor: () => e.anchor, getActions: () => commitActions(this.desktop, commit, this.clipboard) });
+				this.showCommitMenu(commit, () => e.anchor);
 			}
 		}));
 		const resize = this._register(new dom.DisposableResizeObserver('GitDesktopGraph', () => this.list.layout(table.clientHeight, table.clientWidth), dom.getWindow(container)));

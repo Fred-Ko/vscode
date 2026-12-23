@@ -14,7 +14,7 @@ import { ResourceLabels } from '../../../browser/labels.js';
 import type { GitDesktopFile, GitDesktopStash } from '../common/gitDesktopProtocol.js';
 import { changeRows, contextFiles, included } from '../common/model.js';
 import { CommitForm } from './commitForm.js';
-import { action, button, checkbox, commitActions, fileActions, folderActions, GitPane, selector } from './controls.js';
+import { action, button, checkbox, fileActions, folderActions, GitPane, selector } from './controls.js';
 import { FilesRenderer, Row, rowId, rowLabel } from './files.js';
 
 export class GitDesktopView extends GitPane {
@@ -111,9 +111,12 @@ export class GitDesktopView extends GitPane {
 			if (!row || row.kind === 'more') {
 				return;
 			}
-			const actions = row.kind === 'commit' ? commitActions(this.desktop, row.commit, this.clipboard) :
-				row.kind === 'folder' ? folderActions(this.desktop, row, this.clipboard) :
-					fileActions(this.desktop, this.selected(row.file), this.clipboard);
+			if (row.kind === 'commit') {
+				this.showCommitMenu(row.commit, () => e.anchor);
+				return;
+			}
+			const actions = row.kind === 'folder' ? folderActions(this.desktop, row, this.clipboard) :
+				fileActions(this.desktop, this.selected(row.file), this.clipboard);
 			this.contextMenuService.showContextMenu({ getAnchor: () => e.anchor, getActions: () => actions });
 		}));
 		const observer = this._register(new dom.DisposableResizeObserver('GitDesktopFiles', () => {

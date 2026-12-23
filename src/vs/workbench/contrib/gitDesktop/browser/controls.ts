@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import * as dom from '../../../../base/browser/dom.js';
 import { getDefaultHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegateFactory.js';
 import { TriStateCheckbox } from '../../../../base/browser/ui/toggle/toggle.js';
@@ -13,6 +14,7 @@ import { localize } from '../../../../nls.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextMenuService as WorkbenchContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -148,11 +150,16 @@ export const commitActions = (service: GitDesktopService, commit: GitDesktopComm
 	action('useMessage', localize('useMessage', "Use Commit Message"), () => service.execute({ type: 'useMessage', id: commit.id })),
 	new Separator(),
 	action('branchFrom', localize('fromCommit', "Create Branch from Commit..."), () => service.execute({ type: 'branchFrom', id: commit.id })),
-	action('revert', localize('revert', "Revert Commit..."), () => service.execute({ type: 'revert', id: commit.id }), commit.parents.length < 2)
+	action('revert', localize('revert', "Revert Commit..."), () => service.execute({ type: 'revert', id: commit.id }), commit.parents.length < 2),
+	new Separator(),
+	// Keep the destructive action in its own final group, styled by git-desktop-commit-menu.
+	action('reset', localize('reset', "Reset to This Commit..."), () => service.execute({ type: 'reset', id: commit.id }),
+		!!service.snapshot?.branch && !!service.snapshot.head && !service.snapshot.operation && !service.snapshot.files.some(file => file.conflict))
 ];
 
 export abstract class GitPane extends ViewPane {
 	private readonly watcher = this._register(new MutableDisposable());
+	private commitMenu?: WorkbenchContextMenuService;
 	constructor(
 		options: IViewPaneOptions,
 		@IKeybindingService keys: IKeybindingService,
@@ -168,6 +175,15 @@ export abstract class GitPane extends ViewPane {
 		@IGitDesktopService protected readonly desktop: GitDesktopService
 	) {
 		super(options, keys, menus, config, context, views, instantiation, opener, theme, hover);
+	}
+
+	protected showCommitMenu(commit: GitDesktopCommit, getAnchor: IContextMenuDelegate['getAnchor']): void {
+		// System menus cannot style an individual label. Use the workbench menu for this popup only.
+		this.commitMenu ??= this._register(this.instantiationService.createInstance(WorkbenchContextMenuService));
+		this.commitMenu.showContextMenu({
+			getAnchor, getMenuClassName: () => 'git-desktop-commit-menu',
+			getActions: () => commitActions(this.desktop, commit, this.clipboard)
+		});
 	}
 
 	protected observe(visible: () => void): void {

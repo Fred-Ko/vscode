@@ -74,7 +74,7 @@ export type GitDesktopAction =
 	| { type: 'ignore'; kind: GitDesktopIgnoreKind; paths: string[]; folder?: string; extension?: string }
 	| { type: 'rules' | 'checkout' | 'branch' | 'compare' | 'stash' | 'undoCommit' | 'addRemote' | 'fetch' | 'pull' | 'push' | 'publish' | 'pullRequest' | 'refresh' | 'openRemote' | 'recentMessage' }
 	| { type: 'undoIgnore'; edit: string }
-	| { type: 'applyStash' | 'popStash' | 'dropStash' | 'showStash' | 'revert' | 'branchFrom'; id: string }
+	| { type: 'applyStash' | 'popStash' | 'dropStash' | 'showStash' | 'revert' | 'branchFrom' | 'reset'; id: string }
 	| { type: 'commit'; summary: string; description: string; amend: boolean; push: boolean }
 	| { type: 'useMessage'; id: string }
 	| { type: 'openFile' | 'openDiff'; path: string; commit?: string; staged?: boolean };

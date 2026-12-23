@@ -386,3 +386,9 @@
 @container git-sidebar (width < 278px) {
 	.git-desktop .gd-stats .gd-insertions, .git-desktop .gd-stats .gd-deletions { display: none; }
 }
+
+/* The reset action is isolated at the end of the History and Git Graph menus. */
+.git-desktop-commit-menu .monaco-menu .actions-container > .action-item:last-child .action-label {
+	color: var(--vscode-errorForeground);
+	font-weight: var(--vscode-fontWeight-semiBold);
+}

@@ -380,6 +380,12 @@ export class GitDesktopService extends Disposable {
 			this._busy = false;
 			this.change.fire('busy');
 		}
+		if (response?.changed && action.type === 'reset' && this.history && this.root === root && this.snapshot?.head === action.id) {
+			const target = this.commits.find(commit => commit.id === action.id);
+			if (target) {
+				await this.selectCommit(target, false);
+			}
+		}
 		// An Undo action must be usable as soon as its notification becomes visible.
 		if (response?.message) {
 			const edit = response.undoIgnore;

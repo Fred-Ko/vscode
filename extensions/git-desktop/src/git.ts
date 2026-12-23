@@ -5,6 +5,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { CancellationToken } from 'vscode';
 import type { GitDesktopFile, GitDesktopCommit } from '../../../src/vs/workbench/contrib/gitDesktop/common/gitDesktopProtocol';
@@ -253,4 +254,35 @@ export async function stageFiles(git: Git, files: readonly GitDesktopFile[], sta
 	}
 	const args = stage ? ['add', '-A'] : ['reset', '-q'];
 	await git.run([...args, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: paths.join('\0') + '\0' });
+}
+
+export async function operations(git: Git): Promise<string | undefined> {
+	const dir = (await git.text(['rev-parse', '--absolute-git-dir'])).replace(/\r?\n$/, '');
+	const entries = new Set(await fs.readdir(dir));
+	return ['rebase-apply', 'rebase-merge', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'].find(name => entries.has(name));
+}
+
+export async function ensureReady(git: Git, revision: string) {
+	const [status, operation] = await Promise.all([git.status(), operations(git)]);
+	if (status.revision !== revision) {
+		throw new Error('저장소가 변경됐습니다. 새로 고친 목록을 확인한 뒤 다시 시도하세요.');
+	}
+	return { ...status, operation };
+}
+
+// Porcelain v2 can stay identical when an already modified file changes during the prompt.
+export async function workingTreeVersion(git: Git, files: readonly GitDesktopFile[]): Promise<string> {
+	const entries: string[] = [];
+	for (const file of files) {
+		try {
+			const stat = await fs.lstat(localFile(git.root, file.path), { bigint: true });
+			entries.push([stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/'));
+		} catch (error) {
+			if (error.code !== 'ENOENT' || file.worktree !== 'D') {
+				throw error;
+			}
+			entries.push('deleted');
+		}
+	}
+	return entries.join(',');
 }

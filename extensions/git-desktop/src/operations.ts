@@ -3,15 +3,15 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { API, Repository } from '../../git/src/api/git';
 import type { GitDesktopAction, GitDesktopActionResult, GitDesktopFile, GitDesktopIgnoreKind } from '../../../src/vs/workbench/contrib/gitDesktop/common/gitDesktopProtocol';
 import { applyHunk } from './diff';
-import { Git, localFile, objectId, requireFiles, stageFiles } from './git';
+import { ensureReady, Git, localFile, objectId, requireFiles, stageFiles, workingTreeVersion } from './git';
 import { IgnoreEdits, readRules, rulePath } from './ignore';
-import { ensureReady, stashes } from './repositories';
+import { stashes } from './repositories';
+import { resetToCommit, type ResetMode } from './reset';
 
 type Status = Awaited<ReturnType<typeof ensureReady>>;
 const confirm = async (message: string, detail: string, accept: string) =>
@@ -48,33 +48,49 @@ function requireBranch(status: Status): void {
 	}
 }
 
+async function reset(repo: Repository, git: Git, status: Status, target: string): Promise<GitDesktopActionResult> {
+	requireBranch(status);
+	const choices: { label: string; detail: string; mode: ResetMode }[] = [
+		{ label: 'Soft', detail: '현재 파일과 스테이징을 유지합니다. 되돌린 커밋의 변경도 스테이징에 남습니다.', mode: 'soft' },
+		{ label: 'Mixed', detail: '작업 파일은 유지하고 스테이징을 해제합니다.', mode: 'mixed' },
+		{ label: 'Hard', detail: '추적 중인 파일과 스테이징을 모두 선택한 커밋으로 되돌립니다. 미커밋 변경은 사라집니다.', mode: 'hard' }
+	];
+	const selected = await vscode.window.showQuickPick(choices, {
+		title: `Reset ${status.branch} to ${objectId(target).slice(0, 12)}`,
+		placeHolder: 'Select a reset mode'
+	});
+	if (!selected) {
+		return {};
+	}
+	const changed = await resetToCommit(git, status, target, selected.mode, async plan => {
+		const detail = [
+			git.root, `${plan.branch}   ${plan.head.slice(0, 12)} → ${plan.target.slice(0, 12)}`, plan.subject,
+			`현재 브랜치에서 빠질 커밋 ${plan.removed}개, 들어올 커밋 ${plan.incoming}개`,
+			`스테이징된 파일 ${plan.staged}개, 스테이징되지 않은 추적 파일 변경 ${plan.unstaged}개`,
+			'', selected.detail, '원격 브랜치는 변경하지 않습니다.'
+		];
+		if (repo.isBranchProtected()) {
+			detail.push('현재 브랜치는 보호된 브랜치입니다.');
+		}
+		if (plan.mode === 'hard') {
+			detail.push('버린 미커밋 변경은 Git으로 복구할 수 없습니다.');
+		}
+		return confirm(`${plan.branch} 브랜치를 선택한 커밋으로 리셋할까요? (${selected.label})`, detail.join('\n'), `Reset (${selected.label})`);
+	}, () => checkSaved(git));
+	return changed ? { changed, message: `${status.branch} 브랜치를 ${target.slice(0, 12)} 커밋으로 리셋했습니다. (${selected.label})` } : {};
+}
+
 async function discard(git: Git, revision: string, files: GitDesktopFile[]): Promise<boolean> {
 	checkSaved(git, files);
 	if (files.some(f => f.conflict || f.submodule || f.worktree === '.' || f.worktree === 'R')) {
 		throw new Error('일반 작업 트리의 변경만 버릴 수 있습니다. 스테이징된 파일은 먼저 선택을 해제하세요.');
 	}
-	// Porcelain v2 can stay identical when an already modified file changes during the prompt.
-	const versions = async () => {
-		const entries: string[] = [];
-		for (const file of files) {
-			try {
-				const stat = await fs.lstat(localFile(git.root, file.path), { bigint: true });
-				entries.push([stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/'));
-			} catch (error) {
-				if (error.code !== 'ENOENT' || file.worktree !== 'D') {
-					throw error;
-				}
-				entries.push('deleted');
-			}
-		}
-		return entries.join(',');
-	};
-	const before = await versions();
+	const before = await workingTreeVersion(git, files);
 	if (!await confirm('선택한 작업 트리의 변경을 버릴까요?', pathList(files) + '\n\n추적된 파일은 인덱스와 같은 상태로 복원하고 새 파일은 휴지통으로 보냅니다. 스테이징한 내용은 유지합니다.', 'Discard Changes')) {
 		return false;
 	}
 	await ensureReady(git, revision);
-	if (before !== await versions()) {
+	if (before !== await workingTreeVersion(git, files)) {
 		throw new Error('확인 중 파일이 변경되어 작업을 중단했습니다. 새로 고친 뒤 다시 시도하세요.');
 	}
 	checkSaved(git, files);
@@ -388,6 +404,8 @@ export class Operations {
 				}
 				return { changed: true, description: commit.message };
 			}
+			case 'reset':
+				return reset(repo, git, status, action.id);
 			case 'revert': {
 				requireBranch(status);
 				if (status.files.length) {
