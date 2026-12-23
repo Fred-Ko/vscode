@@ -146,6 +146,7 @@ import './contrib/debug/electron-browser/extensionHostDebugService.js';
 // Extensions Management
 import './contrib/extensions/electron-browser/extensions.contribution.js';
 import './contrib/extensions/electron-browser/devtoolsExtensionHost.contribution.js';
+import './contrib/gitDesktop/browser/gitDesktop.contribution.js';
 
 // Issues
 import './contrib/issue/electron-browser/issue.contribution.js';

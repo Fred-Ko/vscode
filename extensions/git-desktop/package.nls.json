@@ -1,0 +1,5 @@
+{
+  "description": "파일과 변경 구간을 선택해 커밋하고 브랜치, 원격 저장소 및 커밋 그래프를 관리합니다.",
+  "repositoryWindow": "다른 저장소를 선택할 때 폴더를 열 창을 결정합니다. Ask Every Time을 선택하면 매번 물어봅니다.",
+  "showGraphOnOpen": "Git Desktop을 열면 아래쪽 패널에 Git Graph를 함께 표시합니다."
+}

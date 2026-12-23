@@ -1,0 +1,388 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.git-desktop {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	box-sizing: border-box;
+	font-size: var(--vscode-fontSize-body1);
+
+	.gd-button {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		padding: var(--vscode-spacing-size40) var(--vscode-spacing-size60);
+		border: 0;
+		border-radius: var(--vscode-cornerRadius-small, 4px);
+		box-sizing: border-box;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
+		white-space: nowrap;
+		cursor: pointer;
+
+		&:hover:enabled { background-color: var(--vscode-toolbar-hoverBackground); }
+		&:active:enabled { background-color: var(--vscode-toolbar-activeBackground); }
+		&:disabled { color: var(--vscode-disabledForeground); cursor: default; }
+		&:focus-visible { outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder); outline-offset: -1px; }
+		& > .codicon { flex: none; }
+	}
+
+	.gd-action {
+		flex: none;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
+	}
+
+	.gd-selector {
+		gap: var(--vscode-spacing-size120);
+		height: 100%;
+		padding: 0 var(--vscode-spacing-size160);
+		border-radius: 0;
+
+		& > .codicon:first-child { font-size: var(--vscode-codiconFontSize); }
+		& > .codicon:last-child { margin-left: auto; }
+	}
+
+	.gd-selector-text, .gd-meta {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		line-height: 16px;
+
+		& > * { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+		& strong { font-weight: var(--vscode-fontWeight-semiBold); }
+	}
+
+	.gd-caption, .gd-meta > span {
+		color: var(--vscode-descriptionForeground);
+		font-size: 0.92em;
+	}
+
+	.gd-grow, .gd-spacer { flex: 1; min-width: 0; }
+	.gd-grow, .gd-author, .gd-crumbs {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.gd-empty {
+		display: grid;
+		place-content: center;
+		flex: 1;
+		padding: 16px;
+		box-sizing: border-box;
+		text-align: center;
+		color: var(--vscode-descriptionForeground);
+		overflow-wrap: anywhere;
+		overflow: auto;
+	}
+
+	.gd-files, .gd-table {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+
+		& > .gd-empty, & > .gd-list {
+			position: absolute;
+			inset: 0;
+		}
+
+		& > .gd-empty:not([hidden]) { z-index: 1; }
+	}
+
+	.gd-badge {
+		display: inline-block;
+		border-radius: var(--vscode-cornerRadius-xLarge);
+		min-width: 17px;
+		padding: 0 var(--vscode-spacing-size60);
+		box-sizing: border-box;
+		line-height: 17px;
+		background-color: var(--vscode-badge-background);
+		color: var(--vscode-badge-foreground);
+		font-weight: var(--vscode-fontWeight-regular);
+		font-size: var(--vscode-fontSize-label2);
+		text-align: center;
+	}
+}
+
+/* The two header rows line up with the repository bar and file breadcrumb. */
+.git-desktop.gd-sidebar {
+	container: git-sidebar / size;
+
+	.gd-repository {
+		flex: none;
+		height: 52px;
+		border-bottom: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border)));
+
+		& > .gd-selector { width: 100%; }
+	}
+
+	.gd-tabs, .gd-stats, .gd-identity, .gd-stash-row, .gd-stash-header {
+		display: flex;
+		align-items: center;
+		flex: none;
+		gap: 8px;
+	}
+
+	.gd-tabs, .gd-stats {
+		padding: 0 var(--vscode-spacing-size120) 0 var(--vscode-spacing-size160);
+		border-bottom: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border)));
+	}
+
+	.gd-tabs { height: 35px; gap: var(--vscode-spacing-size200); }
+	.gd-tab {
+		height: 100%;
+		border-radius: 0;
+		font-weight: var(--vscode-fontWeight-semiBold);
+		padding: 2px 0 0;
+		border-bottom: 2px solid transparent;
+		color: var(--vscode-descriptionForeground);
+
+		&[aria-pressed="true"] {
+			color: var(--vscode-foreground);
+			border-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
+		}
+	}
+
+	.gd-filter { padding: var(--vscode-spacing-size60) var(--vscode-spacing-size160); }
+	.gd-filter .input { padding: 4px 6px; }
+	.gd-stats { height: 32px; font-size: 0.95em; }
+	.gd-warning { color: var(--vscode-list-warningForeground); }
+
+	.gd-row {
+		display: flex;
+		align-items: center;
+		gap: var(--vscode-spacing-size100);
+		height: 100%;
+		min-width: 0;
+		padding: 0 var(--vscode-spacing-size160);
+		box-sizing: border-box;
+
+		& > .monaco-icon-label { flex: 1; min-width: 0; }
+		& > .monaco-checkbox { flex: none; }
+		& .label-description { font-size: 0.92em; }
+		& .gd-status { font-weight: var(--vscode-fontWeight-semiBold); font-size: 0.94em; }
+		&[data-status="D"] .label-name { text-decoration: line-through; }
+		&.gd-folder { gap: var(--vscode-spacing-size60); }
+		&.gd-more { color: var(--vscode-textLink-foreground); }
+		&.gd-commit.current { box-shadow: inset 2px 0 var(--vscode-focusBorder); }
+	}
+
+	.monaco-list-row:not(.selected) .gd-file {
+		&[data-status="M"], &[data-status="T"] { color: var(--vscode-gitDecoration-modifiedResourceForeground); }
+		&[data-status="D"] { color: var(--vscode-gitDecoration-deletedResourceForeground); }
+		&[data-status="U"] { color: var(--vscode-gitDecoration-addedResourceForeground); }
+		&[data-status="A"] { color: var(--vscode-gitDecoration-addedResourceForeground); }
+		&[data-status="R"], &[data-status="C"] { color: var(--vscode-gitDecoration-modifiedResourceForeground); }
+		&[data-status="!"] { color: var(--vscode-list-errorForeground); }
+		& .label-description { color: var(--vscode-foreground); }
+	}
+
+	.monaco-list-row.selected .gd-meta > span { color: inherit; }
+	.gd-stashes { flex: none; border-block: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))); }
+	.gd-stash-header { height: 29px; padding: 0 10px 0 2px; }
+	.gd-stash-toggle {
+		flex: 1;
+		height: 100%;
+		padding-left: 0;
+		gap: var(--vscode-spacing-size60);
+		font-size: var(--vscode-fontSize-label2);
+		text-transform: uppercase;
+
+		& strong { flex: 1; }
+	}
+
+	.gd-stash-list {
+		overflow: auto;
+		max-height: min(160px, 20cqh);
+		padding: var(--vscode-spacing-size40) var(--vscode-spacing-size100) var(--vscode-spacing-size60) var(--vscode-spacing-size160);
+	}
+	.gd-stash-row { height: 27px; }
+
+	.gd-form { flex: none; padding: var(--vscode-spacing-size100) var(--vscode-spacing-size160) var(--vscode-spacing-size120); }
+	.gd-identity { gap: 6px; height: 22px; margin-bottom: var(--vscode-spacing-size80); }
+	.gd-identity .gd-caption { margin-left: auto; flex: none; }
+	.gd-identity .codicon { color: var(--vscode-symbolIcon-interfaceForeground, var(--vscode-foreground)); }
+	.gd-summary { position: relative; }
+	.gd-summary .gd-action { position: absolute; top: 4px; right: 5px; color: var(--vscode-descriptionForeground); }
+	.gd-message {
+		border-radius: var(--vscode-cornerRadius-medium, 4px);
+		border: var(--vscode-strokeThickness) solid var(--vscode-input-border, var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))));
+		background: var(--vscode-input-background);
+		margin-bottom: var(--vscode-spacing-size100);
+
+		&:focus-within { border-color: var(--vscode-focusBorder); }
+		& .monaco-inputbox { border-radius: inherit; }
+		& .monaco-inputbox > .ibwrapper > .input, & .monaco-inputbox > .ibwrapper > .mirror {
+			font: inherit;
+			line-height: 18px;
+			padding: 6px 8px;
+		}
+		& .gd-summary input { padding-right: 32px; }
+		& .gd-description { border-top: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))); }
+		& .gd-description textarea.input, & .gd-description .mirror { min-height: clamp(46px, 10cqh, 86px); }
+	}
+
+	.gd-form .monaco-button-dropdown { height: 29px; }
+	.gd-form .monaco-text-button { min-width: 0; white-space: nowrap; overflow: hidden; font-size: inherit; }
+	.gd-form .monaco-dropdown-button { flex: none; }
+	.gd-form .monaco-button-label { text-overflow: ellipsis; overflow: hidden; }
+}
+
+@container git-sidebar (height < 490px) {
+	.git-desktop.gd-sidebar .gd-form { padding-block: 5px; }
+	.git-desktop.gd-sidebar .gd-identity { display: none; }
+	.git-desktop.gd-sidebar .gd-message .gd-description textarea.input,
+	.git-desktop.gd-sidebar .gd-message .gd-description .mirror { min-height: 30px; }
+}
+
+@container git-sidebar (width < 250px) {
+	.git-desktop.gd-sidebar .gd-tabs { gap: 8px; }
+	.git-desktop.gd-sidebar .gd-row .label-description { display: none; }
+}
+
+.git-desktop.gd-editor {
+	container: git-editor / inline-size;
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+
+	.gd-bar, .gd-path, .gd-versions, .gd-side {
+		display: flex;
+		align-items: center;
+		flex: none;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	.gd-bar, .gd-path, .gd-versions { border-bottom: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))); }
+	.gd-bar { height: 52px; padding-right: var(--vscode-spacing-size100); gap: 0; }
+	.gd-branch { flex: 0 1 32%; max-width: 430px; border-right: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))); }
+	.gd-sync { min-width: 0; }
+	.gd-sync .gd-selector-text > strong { font-size: 0.91em; font-weight: var(--vscode-fontWeight-regular); color: var(--vscode-descriptionForeground); }
+	.gd-sync .gd-caption { color: inherit; font-size: inherit; font-weight: var(--vscode-fontWeight-semiBold); }
+	.gd-sync > .codicon:first-child { font-size: 16px; }
+	.gd-stash, .gd-pr { padding: var(--vscode-spacing-size60) var(--vscode-spacing-size80); margin-right: var(--vscode-spacing-size80); flex: none; }
+	.gd-pr { border: var(--vscode-strokeThickness) solid var(--vscode-button-secondaryBorder, var(--vscode-widget-border, var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))))); }
+	.gd-path { height: 35px; padding: 0 var(--vscode-spacing-size100) 0 var(--vscode-spacing-size160); gap: var(--vscode-spacing-size40); }
+	.gd-path .monaco-icon-label { min-width: 0; }
+	.gd-crumbs { color: var(--vscode-descriptionForeground); max-width: 42%; margin-right: var(--vscode-spacing-size60); font-size: 0.92em; }
+	.gd-insertions, .gd-deletions { padding: 0 var(--vscode-spacing-size40); }
+	.gd-deletions { margin-right: var(--vscode-spacing-size80); }
+	.gd-versions { height: 29px; gap: 0; color: var(--vscode-descriptionForeground); background-color: var(--vscode-editorGroupHeader-tabsBackground); }
+	.gd-side {
+		flex: 1;
+		padding: 0 var(--vscode-spacing-size160);
+		height: 100%;
+		font-size: 0.92em;
+		white-space: nowrap;
+		overflow: hidden;
+
+		& + .gd-side { border-left: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))); }
+		& > .codicon { font-size: var(--vscode-codiconFontSize-compact); }
+		& > .monaco-checkbox { flex: none; }
+	}
+	.gd-hunk, .gd-switch { color: var(--vscode-textLink-foreground); flex: none; }
+	.gd-include { color: var(--vscode-foreground); }
+	.gd-diff { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+}
+
+@container git-editor (width < 820px) {
+	.git-desktop.gd-editor .gd-stash > span:last-child, .git-desktop.gd-editor .gd-pr > span:last-child,
+	.git-desktop.gd-editor .gd-include { display: none; }
+}
+
+@container git-editor (width < 540px) {
+	.git-desktop.gd-editor .gd-selector { gap: 6px; padding-inline: 8px; }
+	.git-desktop.gd-editor .gd-branch { flex: 1; }
+	.git-desktop.gd-editor .gd-stash, .git-desktop.gd-editor .gd-pr, .git-desktop.gd-editor .gd-crumbs { display: none; }
+	.git-desktop.gd-editor .gd-side { padding-inline: 6px; }
+}
+
+.git-desktop.gd-graph {
+	container: git-graph / inline-size;
+	.gd-graph-row {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) minmax(100px, 14%) minmax(92px, 12%) 82px;
+		align-items: center;
+		height: 100%;
+		box-sizing: border-box;
+		padding: 0 var(--vscode-spacing-size120) 0 var(--vscode-spacing-size160);
+		font-size: 0.97em;
+
+		& > :first-child { max-width: 24cqw; }
+		& > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	}
+
+	.gd-graph-head {
+		flex: none;
+		height: 25px;
+		color: var(--vscode-descriptionForeground);
+		font-size: 0.9em;
+		border-bottom: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border)));
+		& > * + * { border-left: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, var(--vscode-sideBarSectionHeader-border, var(--vscode-editorGroup-border))); }
+	}
+
+	.gd-graph-message, .gd-ref {
+		display: flex;
+		align-items: center;
+		gap: var(--vscode-spacing-size80);
+	}
+
+	.gd-graph-message, .gd-graph-author, .gd-graph-date, .gd-hash { padding-inline: 11px; }
+	.gd-graph-author, .gd-graph-date, .gd-hash { opacity: 0.87; }
+	.gd-hash { text-align: right; font-variant-numeric: tabular-nums; }
+	.gd-lanes { height: 100%; }
+	.gd-lanes .graph { display: block; }
+	.gd-ref {
+		gap: 4px;
+		max-width: 36%;
+		min-width: 0;
+		padding: 0 var(--vscode-spacing-size60);
+		border: var(--vscode-strokeThickness) solid color-mix(in srgb, currentColor 50%, transparent);
+		border-radius: var(--vscode-cornerRadius-xSmall, 3px);
+		background: color-mix(in srgb, currentColor 10%, transparent);
+		color: var(--vscode-scmGraph-historyItemRefColor);
+		line-height: 16px;
+		font-size: 0.9em;
+		& > .codicon { font-size: 12px; }
+		& > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+		&.gd-remote { color: var(--vscode-scmGraph-historyItemRemoteRefColor); }
+		&.gd-tag { color: var(--vscode-charts-yellow); }
+	}
+	.monaco-list-row.selected .gd-ref { color: inherit; }
+}
+
+@container git-graph (width < 700px) {
+	.git-desktop.gd-graph .gd-graph-row { grid-template-columns: auto minmax(0, 1fr) 75px; }
+	.git-desktop.gd-graph .gd-graph-author, .git-desktop.gd-graph .gd-graph-date { display: none; }
+}
+
+@container git-graph (width < 430px) {
+	.git-desktop.gd-graph .gd-graph-row { grid-template-columns: 45px minmax(0, 1fr); }
+	.git-desktop.gd-graph .gd-hash, .git-desktop.gd-graph .gd-graph-filter span:not(.codicon) { display: none; }
+}
+
+.git-desktop {
+	.gd-insertions, .gd-deletions { font-variant-numeric: tabular-nums; }
+	.gd-insertions { color: var(--vscode-scmGraph-historyItemHoverAdditionsForeground); }
+	.gd-deletions { color: var(--vscode-scmGraph-historyItemHoverDeletionsForeground); }
+	& :is(.gd-button, .gd-stashes, .gd-form, .gd-empty, .gd-path, .gd-versions, .gd-diff, .gd-filter, .gd-stats)[hidden] { display: none; }
+}
+
+@container git-sidebar (width < 278px) {
+	.git-desktop .gd-stats .gd-insertions, .git-desktop .gd-stats .gd-deletions { display: none; }
+}

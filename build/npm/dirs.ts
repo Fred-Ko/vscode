@@ -32,6 +32,7 @@ export const workspaceMembers = [
 	'extensions/extension-hub',
 	'extensions/git',
 	'extensions/git-base',
+	'extensions/git-desktop',
 	'extensions/github',
 	'extensions/github-authentication',
 	'extensions/grunt',

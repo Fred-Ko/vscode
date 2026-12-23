@@ -53,6 +53,7 @@ const compilations = [
 	'extensions/extension-hub/tsconfig.json',
 	'extensions/git/tsconfig.json',
 	'extensions/git-base/tsconfig.json',
+	'extensions/git-desktop/tsconfig.json',
 	'extensions/github/tsconfig.json',
 	'extensions/github-authentication/tsconfig.json',
 	'extensions/grunt/tsconfig.json',

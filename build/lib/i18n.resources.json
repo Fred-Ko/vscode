@@ -115,6 +115,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/contrib/gitDesktop",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/contrib/github",
 			"project": "vscode-workbench"
 		},

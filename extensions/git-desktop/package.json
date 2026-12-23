@@ -1,0 +1,55 @@
+{
+  "name": "git-desktop",
+  "displayName": "Git Desktop",
+  "description": "%description%",
+  "version": "1.0.0",
+  "publisher": "vscode",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.152.0"
+  },
+  "categories": ["SCM Providers"],
+  "extensionKind": ["workspace"],
+  "extensionDependencies": ["vscode.git"],
+  "main": "./out/main",
+  "activationEvents": ["onStartupFinished", "onCommand:_gitDesktop.request"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Git Desktop",
+      "properties": {
+        "gitDesktop.repositoryWindow": {
+          "type": "string",
+          "scope": "application",
+          "enum": ["ask", "newWindow", "currentWindow"],
+          "enumItemLabels": ["Ask Every Time", "Open in New Window", "Open in Current Window"],
+          "default": "ask",
+          "description": "%repositoryWindow%"
+        },
+        "gitDesktop.showGraphOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "%showGraphOnOpen%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "gulp compile-extension:git-desktop",
+    "watch": "gulp watch-extension:git-desktop",
+    "test": "node ../node_modules/typescript/bin/tsc -p . && node --test out/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "24.x"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fred-Ko/vscode.git",
+    "directory": "extensions/git-desktop"
+  }
+}

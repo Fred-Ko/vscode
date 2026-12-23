@@ -1350,6 +1350,12 @@ importers:
         specifier: 24.x
         version: 24.12.4
 
+  extensions/git-desktop:
+    devDependencies:
+      '@types/node':
+        specifier: 24.x
+        version: 24.12.4
+
   extensions/github:
     dependencies:
       '@vscode/extension-telemetry':

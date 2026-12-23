@@ -145,6 +145,8 @@ jobs:
         run: node --test build/lib/test/npmPackage.test.ts
       - name: Extension Hub 설치와 업데이트 검증
         run: pnpm --dir extensions/extension-hub run test
+      - name: Git Desktop의 스테이징과 무시 규칙 검증
+        run: pnpm --dir extensions/git-desktop run test
       - name: Open Remote SSH 서버 주소 설정
         run: |
           node <<'NODE'
@@ -197,6 +199,16 @@ jobs:
           const [client, server, archive] = process.argv.slice(2);
           const app = require(client + '/product.json');
           const remote = require(server + '/product.json');
+          for (const root of [client, server]) {
+            const folder = root + '/extensions/git-desktop';
+            const manifest = require(folder + '/package.json');
+            assert.equal(manifest.publisher + '.' + manifest.name, 'vscode.git-desktop');
+            assert.deepEqual(manifest.extensionKind, ['workspace']);
+            assert.ok(manifest.extensionDependencies.includes('vscode.git'));
+            assert.ok(manifest.activationEvents.includes('onStartupFinished'));
+            assert.equal(manifest.contributes.configuration.properties['gitDesktop.repositoryWindow'].default, 'ask');
+            assert.equal(require.resolve(folder + '/' + manifest.main), require.resolve(folder + '/dist/main.js'));
+          }
           for (const id of ['extension-hub', 'jeanp413.open-remote-ssh', 'Tyriar.sort-lines']) {
             const folder = client + '/extensions/' + id;
             const manifest = require(folder + '/package.json');
