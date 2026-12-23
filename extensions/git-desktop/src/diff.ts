@@ -138,7 +138,7 @@ export async function loadDiff(git: Git, name: string, staged: boolean, commit?:
 		if (status === '.') {
 			throw new Error('변경 상태가 달라졌습니다. 새로 고침하세요.');
 		}
-		const from = commit ? await git.parent(commit) : staged ? 'HEAD' : '';
+		const from = commit ? await git.parent(commit, token) : staged ? 'HEAD' : '';
 		const original = file.original && (status === 'R' || status === 'C') ? file.original : name;
 		const read = async (rev: string, filename: string) => decode(await git.run(['cat-file', 'blob', rev + ':' + filename], { max: limit, token }));
 		const [before, after, patch] = await Promise.all([

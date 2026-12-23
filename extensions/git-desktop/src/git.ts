@@ -150,24 +150,52 @@ export class Git {
 		return result;
 	}
 
-	async parent(commit: string): Promise<string | undefined> {
-		const line = await this.text(['rev-list', '--parents', '-n', '1', objectId(commit), '--']);
+	async parent(commit: string, token?: CancellationToken): Promise<string | undefined> {
+		const line = await this.text(['rev-list', '--parents', '-n', '1', objectId(commit), '--'], { token });
 		return line.trim().split(' ')[1];
 	}
 
 	async commitFiles(commit: string, token?: CancellationToken): Promise<GitDesktopFile[]> {
-		const parent = await this.parent(commit);
+		const parent = await this.parent(commit, token);
 		const revisions = parent ? [parent, commit] : ['--root', commit];
-		const parts = (await this.text(['diff-tree', '-r', '--name-status', '-z', '-M', '--no-commit-id', ...revisions, '--'], { token })).split('\0');
-		const result: GitDesktopFile[] = [];
-		for (let i = 0; i < parts.length && parts[i];) {
-			const index = parts[i++][0];
-			const original = parts[i++];
-			const rename = index === 'R' || index === 'C';
-			result.push({ path: rename ? parts[i++] : original, original: rename ? original : undefined, index, worktree: '.' });
-		}
-		return result;
+		const output = await this.text(['diff-tree', '-r', '--raw', '--abbrev=8', '--numstat', '-z', '-M',
+			'--no-ext-diff', '--no-textconv', '--no-commit-id', ...revisions, '--'], { token });
+		return parseCommitFiles(output);
 	}
+}
+
+/** --raw and --numstat share a single diff. Both use NUL paths, including both names of renames. */
+export function parseCommitFiles(output: string): GitDesktopFile[] {
+	const parts = output.split('\0');
+	const files: GitDesktopFile[] = [];
+	const positions = new Map<string, number>();
+	let i = 0;
+	while (parts[i]?.startsWith(':')) {
+		const header = parts[i++];
+		const index = header[header.lastIndexOf(' ') + 1];
+		const rename = index === 'R' || index === 'C';
+		const original = rename ? parts[i++] : undefined;
+		const path = parts[i++];
+		positions.set(path, files.length);
+		files.push({ path, original, index, worktree: '.', submodule: /^(:160000 |:\d+ 160000 )/.test(header) || undefined });
+	}
+	while (parts[i]) {
+		const record = parts[i++];
+		const stats = /^(\d+|-)\t(\d+|-)\t/.exec(record);
+		if (!stats) {
+			break;
+		}
+		let path = record.slice(stats[0].length);
+		if (!path) {
+			i++; // original path
+			path = parts[i++];
+		}
+		const pos = positions.get(path);
+		if (pos !== undefined && stats[1] !== '-' && stats[2] !== '-') {
+			files[pos] = { ...files[pos], stats: { insertions: Number(stats[1]), deletions: Number(stats[2]) } };
+		}
+	}
+	return files;
 }
 
 /** Parse porcelain v2 with NUL records, including spaces, tabs and both sides of renames. */

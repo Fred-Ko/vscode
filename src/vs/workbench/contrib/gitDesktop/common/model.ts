@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { GitDesktopFile, GitDesktopHunk, GitDesktopSnapshot } from './gitDesktopProtocol.js';
+import type { GitDesktopCommit, GitDesktopFile, GitDesktopHunk, GitDesktopSnapshot } from './gitDesktopProtocol.js';
 
 export type WindowChoice = 'ask' | 'newWindow' | 'currentWindow';
 export const repositoryWindowSetting = 'gitDesktop.repositoryWindow';
@@ -73,6 +73,40 @@ export function remoteAction(state: GitDesktopSnapshot): 'publish' | 'push' | 'p
 export function displayStatus(file: GitDesktopFile): string {
 	const value = file.worktree === '.' ? file.index : file.worktree;
 	return file.conflict ? '!' : value === '?' ? 'U' : value;
+}
+
+/** File filtering is independent from the list of commits, including the old name of a rename. */
+export function filterFiles(files: readonly GitDesktopFile[], query: string): readonly GitDesktopFile[] {
+	const term = query.trim().toLowerCase();
+	return term ? files.filter(file => file.path.toLowerCase().includes(term) || file.original?.toLowerCase().includes(term)) : files;
+}
+
+export function filterCommits(commits: readonly GitDesktopCommit[], query: string): readonly GitDesktopCommit[] {
+	const term = query.trim().toLowerCase();
+	return term ? commits.filter(commit => [commit.id, commit.message, commit.author, ...commit.refs].some(value => value.toLowerCase().includes(term))) : commits;
+}
+
+export function historyFileTotals(files: readonly GitDesktopFile[]) {
+	let insertions = 0;
+	let deletions = 0;
+	for (const file of files) {
+		insertions += file.stats?.insertions ?? 0;
+		deletions += file.stats?.deletions ?? 0;
+	}
+	return { insertions, deletions };
+}
+
+export const minFilesWidth = 196;
+export const minDiffWidth = 340;
+
+/** Use the editor group's width. A narrow group alternates between the files and the diff. */
+export function historyLayout(width: number, preferredWidth: number | undefined, showFiles: boolean, showDiff: boolean) {
+	const compact = width < minFilesWidth + minDiffWidth;
+	const files = compact ? !showDiff : showFiles;
+	const diff = !compact || showDiff;
+	const ideal = preferredWidth ?? Math.round(Math.max(220, Math.min(300, width / 4)));
+	const fileWidth = !files ? 0 : !diff ? width : Math.max(minFilesWidth, Math.min(ideal, width - minDiffWidth));
+	return { compact, files, diff, fileWidth };
 }
 
 export type FileRow = { kind: 'file'; file: GitDesktopFile; depth: number };

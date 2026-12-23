@@ -129,12 +129,18 @@ export function fileActions(service: GitDesktopService, files: readonly GitDeskt
 }
 
 export function folderActions(service: GitDesktopService, folder: FolderRow, clipboard: IClipboardService): IAction[] {
+	const copy = [
+		action('copyFolder', localize('copyFolder', "Copy Folder Path"), () => clipboard.writeText(service.uri(folder.path).fsPath)),
+		action('copyRelativeFolder', localize('copyRelativeFolder', "Copy Relative Path"), () => clipboard.writeText(folder.path))
+	];
+	if (service.history) {
+		return copy;
+	}
 	const file = folder.files.find(canIgnore);
 	const ignore = (kind: 'shared' | 'local') => file && service.execute({ type: 'ignore', kind, paths: [file.path], folder: '/' + folder.path });
 	const selected = included(folder.files);
 	return [
-		action('copyFolder', localize('copyFolder', "Copy Folder Path"), () => clipboard.writeText(service.uri(folder.path).fsPath)),
-		action('copyRelativeFolder', localize('copyRelativeFolder', "Copy Relative Path"), () => clipboard.writeText(folder.path)),
+		...copy,
 		new Separator(),
 		action('ignoreFolder', localize('subShared', "Ignore Folder (Add to .gitignore)"), () => ignore('shared'), !!file),
 		action('excludeFolder', localize('subLocal', "Ignore Folder Locally (Add to .git/info/exclude)"), () => ignore('local'), !!file),
@@ -156,6 +162,10 @@ export const commitActions = (service: GitDesktopService, commit: GitDesktopComm
 	action('reset', localize('reset', "Reset to This Commit..."), () => service.execute({ type: 'reset', id: commit.id }),
 		!!service.snapshot?.branch && !!service.snapshot.head && !service.snapshot.operation && !service.snapshot.files.some(file => file.conflict))
 ];
+
+export function commitMenuDelegate(getAnchor: IContextMenuDelegate['getAnchor'], desktop: GitDesktopService, commit: GitDesktopCommit, clipboard: IClipboardService): IContextMenuDelegate {
+	return { getAnchor, getMenuClassName: () => 'git-desktop-commit-menu', getActions: () => commitActions(desktop, commit, clipboard) };
+}
 
 export abstract class GitPane extends ViewPane {
 	private readonly watcher = this._register(new MutableDisposable());
@@ -180,10 +190,7 @@ export abstract class GitPane extends ViewPane {
 	protected showCommitMenu(commit: GitDesktopCommit, getAnchor: IContextMenuDelegate['getAnchor']): void {
 		// System menus cannot style an individual label. Use the workbench menu for this popup only.
 		this.commitMenu ??= this._register(this.instantiationService.createInstance(WorkbenchContextMenuService));
-		this.commitMenu.showContextMenu({
-			getAnchor, getMenuClassName: () => 'git-desktop-commit-menu',
-			getActions: () => commitActions(this.desktop, commit, this.clipboard)
-		});
+		this.commitMenu.showContextMenu(commitMenuDelegate(getAnchor, this.desktop, commit, this.clipboard));
 	}
 
 	protected observe(visible: () => void): void {

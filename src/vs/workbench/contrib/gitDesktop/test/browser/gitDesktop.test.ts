@@ -5,6 +5,7 @@
 
 import assert from 'assert';
 import * as sinon from 'sinon';
+import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
@@ -20,10 +21,10 @@ import { IEditorService } from '../../../../services/editor/common/editorService
 import { IWorkbenchEnvironmentService } from '../../../../services/environment/common/environmentService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
-import { commitActions } from '../../browser/controls.js';
+import { commitActions, fileActions, folderActions } from '../../browser/controls.js';
 import { GitDesktopService } from '../../browser/service.js';
 import type { GitDesktopFile, GitDesktopRequest, GitDesktopSnapshot } from '../../common/gitDesktopProtocol.js';
-import { changeRows, contextFiles, hunkAt, ignoreExtensions, included, parentFolders, remoteAction, repositoryWindowSetting, WindowChoice } from '../../common/model.js';
+import { changeRows, contextFiles, filterCommits, filterFiles, historyFileTotals, historyLayout, hunkAt, ignoreExtensions, included, parentFolders, remoteAction, repositoryWindowSetting, WindowChoice } from '../../common/model.js';
 
 suite('Git Desktop', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
@@ -178,5 +179,87 @@ suite('Git Desktop', () => {
 		read.resolves({ ...current, branch: '' });
 		await service.refresh();
 		assert.strictEqual(commitActions(service, commit, clipboard).at(-1)?.enabled, false);
+	});
+
+	test('기록과 파일 검색은 서로의 행을 바꾸지 않고 이름이 바뀐 파일도 찾는다', () => {
+		const first = { id: 'abcd', message: 'update', author: 'user', timestamp: 0, parents: [], refs: ['main'] };
+		const second = { ...first, id: '1234', message: 'cleanup', refs: [] };
+		const files = [
+			{ ...a, original: 'lib/legacy.ts', stats: { insertions: 11, deletions: 3 } },
+			{ ...b, stats: { insertions: 4, deletions: 0 } }, mixed
+		];
+		const matches = filterFiles(files, 'LEGACY');
+		assert.deepStrictEqual({
+			rows: filterCommits([first, second], 'Main'),
+			paths: matches.map(file => file.path), totals: historyFileTotals(files), filtered: historyFileTotals(matches)
+		}, {
+			rows: [first], paths: ['dir/a.ts'], totals: { insertions: 15, deletions: 3 }, filtered: { insertions: 11, deletions: 3 }
+		});
+	});
+
+	test('편집기 너비에 따라 파일 목록과 비교 화면을 전환하고 넓어지면 사용자가 지정한 너비로 복원한다', () => {
+		assert.deepStrictEqual([
+			historyLayout(1150, 310, true, false), historyLayout(600, 310, true, false),
+			historyLayout(400, 310, true, false), historyLayout(400, 310, true, true),
+			historyLayout(1150, 310, true, true), historyLayout(1150, 310, false, false)
+		], [
+			{ compact: false, files: true, diff: true, fileWidth: 310 },
+			{ compact: false, files: true, diff: true, fileWidth: 260 },
+			{ compact: true, files: true, diff: false, fileWidth: 400 },
+			{ compact: true, files: false, diff: true, fileWidth: 0 },
+			{ compact: false, files: true, diff: true, fileWidth: 310 },
+			{ compact: false, files: false, diff: true, fileWidth: 0 }
+		]);
+	});
+
+	test('이전 요청이 늦게 끝나도 현재 커밋과 선택 파일을 유지하고 기록에서는 파일 변경 명령을 숨긴다', async () => {
+		const { service, executeCommand, clipboard } = setupWindow('ask');
+		const first = { id: 'a'.repeat(40), message: 'first', author: 'user', timestamp: 0, parents: [], refs: [] };
+		const next = { ...first, id: 'b'.repeat(40) };
+		const pending = new DeferredPromise<GitDesktopFile[]>();
+		executeCommand.withArgs('_gitDesktop.request', sinon.match({ type: 'history' })).resolves([first, next]);
+		const older = executeCommand.withArgs('_gitDesktop.request', sinon.match({ type: 'commitFiles', commit: first.id })).returns(pending.p);
+		const newer = executeCommand.withArgs('_gitDesktop.request', sinon.match({ type: 'commitFiles', commit: next.id })).resolves([a, b]);
+		sinon.stub(service, 'showEditor').resolves();
+		await service.refresh();
+		const slow = service.selectCommit(first, false);
+		assert.ok(service.loadingFiles);
+		await service.selectCommit(next, false);
+		service.selectFile(b);
+		await pending.complete([mixed]);
+		await slow;
+		service.selectFile(mixed);
+		assert.deepStrictEqual([service.commit?.id, service.file?.path, service.loadingFiles], [next.id, b.path, false]);
+		await service.selectCommit(next, false);
+		assert.strictEqual(newer.callCount, 1);
+		older.resolves([mixed]);
+		await service.selectCommit(first, false);
+		await service.selectCommit(next, false);
+		assert.strictEqual(service.file?.path, b.path);
+		const folder = { kind: 'folder' as const, depth: 0, path: 'dir', files: [a, b] };
+		assert.deepStrictEqual(folderActions(service, folder, clipboard).map(action => action.id), ['gitDesktop.copyFolder', 'gitDesktop.copyRelativeFolder']);
+		assert.deepStrictEqual(fileActions(service, [a], clipboard).map(action => action.id), ['gitDesktop.openFile', 'gitDesktop.copyAbsolute', 'gitDesktop.copyRelative']);
+	});
+
+	test('빈 커밋과 읽기 오류를 구분하고 변경 탭 복귀 뒤에는 대기 중인 파일을 표시하지 않는다', async () => {
+		const { service, executeCommand } = setupWindow('ask');
+		const item = { id: 'a'.repeat(40), message: 'empty', author: 'user', timestamp: 0, parents: [], refs: [] };
+		executeCommand.withArgs('_gitDesktop.request', sinon.match({ type: 'history' })).resolves([item]);
+		const read = executeCommand.withArgs('_gitDesktop.request', sinon.match({ type: 'commitFiles' }));
+		const wait = new DeferredPromise<GitDesktopFile[]>();
+		read.onFirstCall().rejects(new Error('missing commit'));
+		read.onSecondCall().resolves([]);
+		read.onThirdCall().returns(wait.p);
+		sinon.stub(service, 'showEditor').resolves();
+		await service.refresh();
+		await service.selectCommit(item, false);
+		assert.strictEqual(service.fileProblem, 'missing commit');
+		await service.selectCommit(item, false);
+		assert.deepStrictEqual([service.fileProblem, service.commitFiles, service.loadingFiles], ['', [], false]);
+		const slow = service.selectCommit({ ...item, id: 'b'.repeat(40) }, false);
+		service.showChanges();
+		await wait.complete([mixed]);
+		await slow;
+		assert.deepStrictEqual([service.history, service.commitFiles, service.loadingFiles, service.file], [false, [], false, a]);
 	});
 });

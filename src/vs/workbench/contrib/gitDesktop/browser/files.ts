@@ -46,7 +46,7 @@ export class FilesRenderer implements IListRenderer<Row, Template> {
 		private readonly desktop: GitDesktopService,
 		private readonly labels: ResourceLabels,
 		private readonly collapsed: ReadonlySet<string>,
-		private readonly toggle: (file: GitDesktopFile, checked: boolean) => void
+		private readonly toggle?: (file: GitDesktopFile, checked: boolean) => void
 	) { }
 
 	renderTemplate(container: HTMLElement): Template {
@@ -60,8 +60,6 @@ export class FilesRenderer implements IListRenderer<Row, Template> {
 		body.className = 'gd-row gd-' + row.kind;
 		body.style.paddingInlineStart = '';
 		if (row.kind === 'commit') {
-			const current = row.commit.id === this.desktop.commit?.id;
-			body.classList.toggle('current', current);
 			dom.append(body, dom.$('span.codicon.codicon-git-commit'));
 			const detail = dom.append(body, dom.$('.gd-meta'));
 			dom.append(detail, dom.$('strong')).textContent = row.commit.message.split('\n', 1)[0];
@@ -80,11 +78,11 @@ export class FilesRenderer implements IListRenderer<Row, Template> {
 		if (row.kind === 'folder') {
 			dom.append(body, dom.$(this.collapsed.has(path) ? 'span.codicon.codicon-chevron-right' : 'span.codicon.codicon-chevron-down'));
 		}
-		if (!this.desktop.history) {
+		if (this.toggle && !this.desktop.history) {
 			const files = row.kind === 'file' ? [row.file] : row.files;
 			const box = checkbox(body, store, included(files), checked => {
 				if (row.kind === 'file') {
-					this.toggle(row.file, checked);
+					this.toggle?.(row.file, checked);
 				} else {
 					this.desktop.toggle(files, checked);
 				}

@@ -50,10 +50,50 @@ test('이동한 파일은 이전 경로와 현재 경로를 함께 처리하고 
 	const now = await loadDiff(api, 'new name.txt', false, head);
 	assert.deepEqual([now.before, now.after], ['hello\n', 'hello\n']);
 	assert.equal((await api.commitFiles(head))[0].original, 'old name.txt');
+	assert.deepStrictEqual((await api.commitFiles(head))[0].stats, { insertions: 0, deletions: 0 });
 	const log = await api.history(20, 'mine', head);
 	assert.deepEqual(log.map(c => c.message), ['renamed', 'first']);
 	assert.deepEqual(log[0].parents, [rootCommit]);
 	assert.ok(log[0].refs.includes('main'));
+});
+
+test('커밋의 파일별 줄 수는 특수 경로, 바이너리, 추가와 삭제를 구분한다', async t => {
+	const { api, write, root, commit, git } = fixture(t);
+	const strange = process.platform === 'win32' ? 'dir/name with spaces.txt' : 'dir/한글\tname\nhere.txt';
+	write(strange, 'one\ntwo\n');
+	write('delete.txt', 'gone\n');
+	const initial = commit('initial');
+	assert.deepStrictEqual((await api.commitFiles(initial)).map(file => [file.index, file.stats?.insertions]).sort(),
+		[['A', 1], ['A', 2]]);
+	write(strange, 'one\nreplacement\nextra\n');
+	write('added.txt', 'new\n');
+	write('other.bin', Buffer.from([1, 0, 2]));
+	fs.unlinkSync(path.join(root, 'delete.txt'));
+	const head = commit('edit');
+	const files = await api.commitFiles(head);
+	assert.deepStrictEqual(Object.fromEntries(files.map(file => [file.path, [file.index, file.stats]])), {
+		[strange]: ['M', { insertions: 2, deletions: 1 }],
+		'added.txt': ['A', { insertions: 1, deletions: 0 }],
+		'delete.txt': ['D', { insertions: 0, deletions: 1 }],
+		'other.bin': ['A', undefined]
+	});
+	git('commit', '--allow-empty', '-qm', 'empty');
+	assert.deepStrictEqual(await api.commitFiles(git('rev-parse', 'HEAD').trim()), []);
+});
+
+test('병합 커밋의 파일 목록과 줄 수는 첫 번째 부모를 기준으로 계산한다', async t => {
+	const { api, write, commit, git } = fixture(t);
+	write('base', 'base\n');
+	commit('common');
+	git('switch', '-c', 'other');
+	write('other.txt', 'a\nb\n');
+	commit('second parent');
+	git('switch', 'main');
+	write('main.txt', 'main\n');
+	commit('first parent');
+	git('merge', '--no-edit', 'other');
+	const files = await api.commitFiles(git('rev-parse', 'HEAD').trim());
+	assert.deepStrictEqual(files.map(f => [f.path, f.stats]), [['other.txt', { insertions: 2, deletions: 0 }]]);
 });
 
 test('두 구간 중 하나만 적용하고 다시 해제하며 비교 이후 바뀐 패치는 거절한다', async t => {

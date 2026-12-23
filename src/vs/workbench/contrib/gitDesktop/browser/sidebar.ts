@@ -8,11 +8,12 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputBox.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { WorkbenchList } from '../../../../platform/list/browser/listService.js';
+import { IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { WorkbenchList, WorkbenchListSelectionNavigation } from '../../../../platform/list/browser/listService.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ResourceLabels } from '../../../browser/labels.js';
 import type { GitDesktopFile, GitDesktopStash } from '../common/gitDesktopProtocol.js';
-import { changeRows, contextFiles, included } from '../common/model.js';
+import { changeRows, contextFiles, filterCommits, filterFiles, included } from '../common/model.js';
 import { CommitForm } from './commitForm.js';
 import { action, button, checkbox, fileActions, folderActions, GitPane, selector } from './controls.js';
 import { FilesRenderer, Row, rowId, rowLabel } from './files.js';
@@ -34,6 +35,7 @@ export class GitDesktopView extends GitPane {
 	private filter!: InputBox;
 	private stats!: HTMLElement;
 	private list!: WorkbenchList<Row>;
+	private selectionNavigation!: IContextKey<boolean>;
 	private empty!: HTMLElement;
 	private stashes!: HTMLElement;
 	private form!: HTMLElement;
@@ -70,6 +72,9 @@ export class GitDesktopView extends GitPane {
 		this._register(this.filter.onDidChange(value => {
 			this.filters[Number(this.history)] = value;
 			this.renderRows();
+			if (this.history && value.trim() && this.rows[0]?.kind === 'commit' && !this.rows.some(row => row.kind === 'commit' && row.commit.id === this.desktop.commit?.id)) {
+				void this.desktop.selectCommit(this.rows[0].commit, false);
+			}
 		}));
 		this._register(dom.addDisposableListener(this.filter.inputElement, dom.EventType.KEY_DOWN, event => {
 			if (event.key === 'Escape') {
@@ -90,13 +95,21 @@ export class GitDesktopView extends GitPane {
 				identityProvider: { getId: rowId }, keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: rowLabel },
 				accessibilityProvider: { getWidgetAriaLabel: () => localize('gitFiles', "Git Desktop Changes and History"), getAriaLabel: rowLabel }
 			}));
+		this.selectionNavigation = WorkbenchListSelectionNavigation.bindTo(this.list.contextKeyService);
 		this._register(this.list.onDidOpen(e => {
+			if (e.element?.kind === 'more' && e.browserEvent && dom.isKeyboardEvent(e.browserEvent) && e.editorOptions.preserveFocus) {
+				return;
+			}
 			if (e.element) {
 				this.openRow(e.element);
 			}
 		}));
 		this._register(this.list.onKeyDown(e => {
 			const row = this.list.getFocusedElements()[0];
+			if (e.key === 'ArrowRight' && row?.kind === 'commit') {
+				dom.EventHelper.stop(e, true);
+				void this.desktop.selectCommit(row.commit, false).then(() => this.desktop.focusCommitFiles());
+			}
 			if (e.key === ' ' && row && !this.desktop.history && (row.kind === 'folder' || row.kind === 'file')) {
 				dom.EventHelper.stop(e, true);
 				this.desktop.toggle(row.kind === 'folder' ? row.files : this.selected(row.file));
@@ -135,7 +148,7 @@ export class GitDesktopView extends GitPane {
 				case 'state': this.renderState(); break;
 				case 'history': if (this.history) { this.renderRows(); } break;
 				case 'selection':
-					if (this.history !== this.desktop.history || this.history) {
+					if (this.history !== this.desktop.history) {
 						this.renderState();
 					} else {
 						this.selectRow();
@@ -198,6 +211,7 @@ export class GitDesktopView extends GitPane {
 		selector(this.repository, this.controls, this.hoverService, localize('currentRepo', "Current repository"),
 			state?.current?.name ?? localize('selectRepo', "Choose Repository..."), Codicon.repo, () => this.desktop.chooseRepository());
 		this.history = this.desktop.history;
+		this.selectionNavigation.set(this.history);
 		this.changesTab.setAttribute('aria-pressed', String(!this.history));
 		this.historyTab.setAttribute('aria-pressed', String(this.history));
 		this.badge.textContent = String(state?.files.length ?? 0);
@@ -213,27 +227,20 @@ export class GitDesktopView extends GitPane {
 	private renderRows(): void {
 		const state = this.desktop.snapshot;
 		const term = this.filter.value.trim().toLowerCase();
-		const matches = (file: GitDesktopFile) => file.path.toLowerCase().includes(term) || !!file.original?.toLowerCase().includes(term);
 		this.counts.clear();
 		dom.clearNode(this.stats);
 		this.stats.hidden = this.history || !state?.current;
 		this.stats.classList.remove('gd-warning');
 		this.rows = [];
 		if (this.history) {
-			for (const commit of this.desktop.commits) {
-				const isCurrent = this.desktop.commit?.id === commit.id;
-				const match = !term || [commit.id, commit.message, commit.author, ...commit.refs].some(value => value.toLowerCase().includes(term));
-				const files = isCurrent ? this.desktop.commitFiles.filter(f => match || matches(f)) : [];
-				if (match || files.length) {
-					this.rows.push({ kind: 'commit', commit });
-					this.rows.push(...changeRows(files, false, this.collapsed));
-				}
+			for (const commit of filterCommits(this.desktop.commits, term)) {
+				this.rows.push({ kind: 'commit', commit });
 			}
 			if (this.desktop.canLoadMore && !this.desktop.loadingHistory) {
 				this.rows.push({ kind: 'more' });
 			}
 		} else if (state?.current) {
-			const files = term ? state.files.filter(matches) : state.files;
+			const files = filterFiles(state.files, term);
 			const master = checkbox(this.stats, this.counts, included(files), checked => this.desktop.toggle(files, checked));
 			if (!files.length || files.some(f => f.conflict)) {
 				master.disable();
@@ -265,8 +272,9 @@ export class GitDesktopView extends GitPane {
 
 	private selectRow(): void {
 		const index = this.rows.findIndex(row => row.kind === 'file' ? row.file.path === this.desktop.file?.path :
-			row.kind === 'commit' && !this.desktop.file && row.commit.id === this.desktop.commit?.id);
-		if (index < 0 || this.list.getSelection().length > 1) {
+			row.kind === 'commit' && row.commit.id === this.desktop.commit?.id);
+		const selected = this.list.getSelection();
+		if (index < 0 || (!this.history && selected.length > 1) || (selected.length === 1 && selected[0] === index)) {
 			return;
 		}
 		this.list.setSelection([index]);

@@ -17,6 +17,8 @@ export interface GitDesktopFile {
 	readonly worktree: string;
 	readonly conflict?: boolean;
 	readonly submodule?: boolean;
+	/** First-parent line counts for text files in a commit. Binary files have no line counts. */
+	readonly stats?: { readonly insertions: number; readonly deletions: number };
 }
 
 export interface GitDesktopStash {

@@ -6,6 +6,7 @@
 import { RunOnceScheduler, Throttler } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { LRUCache } from '../../../../base/common/map.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
@@ -40,6 +41,8 @@ export class GitDesktopService extends Disposable {
 	declare readonly _serviceBrand: undefined;
 	private readonly change = this._register(new Emitter<Change>());
 	readonly onDidChange = this.change.event;
+	private readonly focusFiles = this._register(new Emitter<void>());
+	readonly onDidRequestFileFocus = this.focusFiles.event;
 	private readonly schedule = this._register(new RunOnceScheduler(() => this.refresh(), 180));
 	private readonly queue = this._register(new Throttler());
 	private consumers = 0;
@@ -57,6 +60,10 @@ export class GitDesktopService extends Disposable {
 	private _snapshot?: GitDesktopSnapshot;
 	private _commits: GitDesktopCommit[] = [];
 	private _commit?: GitDesktopCommit;
+	private lastCommitId?: string;
+	private readonly fileSelections = new LRUCache<string, string>(150);
+	private _loadingFiles = false;
+	private _fileProblem = '';
 	private _commitFiles: GitDesktopFile[] = [];
 	private _file?: GitDesktopFile;
 	private _staged = false;
@@ -70,6 +77,8 @@ export class GitDesktopService extends Disposable {
 	get commits(): readonly GitDesktopCommit[] { return this._commits; }
 	get commit() { return this._commit; }
 	get commitFiles(): readonly GitDesktopFile[] { return this._commitFiles; }
+	get loadingFiles() { return this._loadingFiles; }
+	get fileProblem() { return this._fileProblem; }
 	get file() { return this._file; }
 	get staged() { return this._staged; }
 	get history() { return this._history; }
@@ -155,15 +164,26 @@ export class GitDesktopService extends Disposable {
 		}
 	}
 
-	showEditor(): void {
+	async showEditor(): Promise<void> {
 		if (!this.editor || this.editor.isDisposed()) {
 			this.editor = new GitDesktopInput();
 		}
-		void this.editors.openEditor(this.editor, { pinned: true, preserveFocus: true, revealIfOpened: true }).catch(error => this.notifications.error(error));
+		if (this.editors.activeEditor !== this.editor) {
+			await this.editors.openEditor(this.editor, { pinned: true, preserveFocus: true, revealIfOpened: true }).catch(error => this.notifications.error(error));
+		}
+	}
+
+	async focusCommitFiles(): Promise<void> {
+		await this.showEditor();
+		this.focusFiles.fire();
+	}
+
+	focusCommits(): void {
+		void this.views.openView(sidebarId, true);
 	}
 
 	open(): void {
-		this.showEditor();
+		void this.showEditor();
 		if (!this.graphOpened && this.config.getValue<boolean>('gitDesktop.showGraphOnOpen')) {
 			this.graphOpened = true;
 			void this.views.openView(graphId, false);
@@ -182,6 +202,10 @@ export class GitDesktopService extends Disposable {
 						this.rememberRepository(state.current.root);
 					}
 					this._commit = undefined;
+					this.lastCommitId = undefined;
+					this.fileSelections.clear();
+					this._loadingFiles = false;
+					this._fileProblem = '';
 					this._file = undefined;
 					this._commitFiles = [];
 					this._commits = [];
@@ -260,46 +284,70 @@ export class GitDesktopService extends Disposable {
 	showChanges(): void {
 		this._history = false;
 		this.fileId++;
+		this._loadingFiles = false;
+		this._fileProblem = '';
 		this._commit = undefined;
 		this._commitFiles = [];
 		this.updateCurrentFile(this._snapshot?.files ?? []);
 		this.change.fire('selection');
-		this.showEditor();
+		void this.showEditor();
 	}
 
-	async selectCommit(commit = this._commits[0], reveal = true): Promise<void> {
+	async selectCommit(commit = this._commits.find(c => c.id === this.lastCommitId) ?? this._commits[0], reveal = true): Promise<void> {
+		if (commit && this._history && this._commit?.id === commit.id && !this._fileProblem) {
+			if (reveal) {
+				void this.views.openView(sidebarId, false);
+				void this.showEditor();
+			}
+			return;
+		}
 		const id = ++this.fileId;
+		const previous = this._history ? this._file?.path : undefined;
 		this._history = true;
 		this._commit = commit;
+		this.lastCommitId = commit?.id;
+		this._loadingFiles = !!this.root && !!commit;
+		this._fileProblem = '';
 		this._commitFiles = [];
 		this._file = undefined;
 		this._staged = false;
 		this.change.fire('selection');
 		if (reveal) {
 			void this.views.openView(sidebarId, false);
-			this.showEditor();
+			void this.showEditor();
 		}
 		if (this.root && commit) {
 			try {
 				const files = await this.request<GitDesktopFile[]>({ type: 'commitFiles', root: this.root, commit: commit.id });
 				if (id === this.fileId) {
 					this._commitFiles = files;
-					this._file = files[0];
-					this.change.fire('selection');
+					const remembered = this.fileSelections.get(commit.id) ?? previous;
+					this._file = files.find(file => file.path === remembered) ?? files[0];
 				}
 			} catch (error) {
 				if (id === this.fileId) {
-					this.notifications.error(error);
+					this._fileProblem = error instanceof Error ? error.message : String(error);
+				}
+			} finally {
+				if (id === this.fileId) {
+					this._loadingFiles = false;
+					this.change.fire('selection');
 				}
 			}
 		}
 	}
 
 	selectFile(file: GitDesktopFile, index = file.worktree === '.'): void {
+		if (this._history) {
+			if (!this._commit || !this._commitFiles.includes(file)) {
+				return;
+			}
+			this.fileSelections.set(this._commit.id, file.path);
+		}
 		this._file = file;
 		this._staged = !this._history && index;
 		this.change.fire('selection');
-		this.showEditor();
+		void this.showEditor();
 	}
 
 	async diff(): Promise<GitDesktopDiff | undefined> {

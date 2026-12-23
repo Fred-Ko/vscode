@@ -15,7 +15,7 @@ import { remoteAction } from '../common/model.js';
 import { action, button, selector } from './controls.js';
 import { GitDesktopService } from './service.js';
 
-function repositoryActions(desktop: GitDesktopService): IAction[] {
+export function repositoryActions(desktop: GitDesktopService): IAction[] {
 	const state = desktop.snapshot;
 	const actions = [
 		action('switchRepository', localize('switch', "Switch Repository..."), () => desktop.chooseRepository()),
