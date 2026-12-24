@@ -260,6 +260,8 @@ export enum TerminalIpcChannels {
 export interface ITerminalAgentProcess {
 	readonly provider: 'codex' | 'claude';
 	readonly pid: number;
+	/** Working directory of a foreground Codex process without a resolved session. */
+	readonly forkPickerCwd?: string;
 	/** Explicit resume UUID of this foreground CLI. A live session always takes precedence. */
 	readonly resumeTarget?: { readonly sessionId: string; readonly cwd?: string };
 }

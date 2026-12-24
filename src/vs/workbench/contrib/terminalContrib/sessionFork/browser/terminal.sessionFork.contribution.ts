@@ -24,7 +24,7 @@ import { registerActiveInstanceAction, registerTerminalAction } from '../../../t
 import { TERMINAL_VIEW_ID, TerminalCommandId } from '../../../terminal/common/terminal.js';
 import { TerminalContextKeys } from '../../../terminal/common/terminalContextKey.js';
 import { agentNames, manageSessionHook } from './agentSessionHooks.js';
-import { directForkLaunch, getSessionForkCommand, isNewSession, launchSessionFork, resolveForkSession, sameSession } from './terminalSessionFork.js';
+import { directForkLaunch, getSessionForkCommand, isNewSession, launchSessionFork, resolveForkSession, resolveForkTarget, sameSession } from './terminalSessionFork.js';
 
 const category = localize2('agentSessionCategory', "Agent Session");
 for (const [action, id, title] of [
@@ -89,7 +89,7 @@ for (const [action, id, title] of [
 				} else if (session && getSessionForkCommand(session)) {
 					details.push(localize('agentConnected', "현재 터미널에서 {0} 세션을 확인했습니다.", agentNames[session.provider]));
 				} else if ((await active.getAgentSession().catch(() => undefined))?.provider === 'codex') {
-					details.push(localize('codexNotLinked', "Codex가 실행 중이지만 세션이 연결되지 않았습니다. Agent History에서 대화를 열거나 /hooks에서 승인을 확인하세요."));
+					details.push(localize('codexNotLinked', "Codex의 대화 ID를 확인하지 못했습니다. 분기할 때 오른쪽 터미널에서 대화를 선택할 수 있습니다."));
 				} else {
 					details.push(localize('agentDisconnected', "현재 터미널에 연결된 세션이 없습니다."));
 				}
@@ -149,18 +149,18 @@ registerActiveInstanceAction({
 		}
 		pending.add(source);
 		try {
-			const session = await resolveForkSession(source);
-			const command = getSessionForkCommand(session);
+			const session = await resolveForkTarget(source);
+			const command = session && 'picker' in session ? 'codex fork' : getSessionForkCommand(session);
 			if (!session || !command) {
 				notifications.warn(localize('agentSessionNotFound', "이 터미널에 연결된 대화 ID가 없습니다. Agent History에서 대화를 열거나 CLI의 SessionStart 훅을 확인하세요."));
 				return;
 			}
 			const cwd = source.remoteAuthority ? URI.from({ scheme: Schemas.vscodeRemote, authority: source.remoteAuthority, path: session.cwd }) : URI.file(session.cwd);
-			if (!(await files.stat(cwd)).isDirectory || !sameSession(session, await resolveForkSession(source)) || source.isDisposed || source.exitCode !== undefined || services.service.activeInstance !== source) {
+			if (!(await files.stat(cwd)).isDirectory || !sameSession(session, await resolveForkTarget(source)) || source.isDisposed || source.exitCode !== undefined || services.service.activeInstance !== source) {
 				notifications.info(localize('agentSessionChanged', "터미널의 작업 폴더 또는 현재 세션을 확인하지 못했습니다."));
 				return;
 			}
-			const config = directForkLaunch(source.shellLaunchConfig, session);
+			const config = 'picker' in session ? undefined : directForkLaunch(source.shellLaunchConfig, session);
 			const split = await services.service.createTerminal({ config, location: { parentTerminal: source }, cwd });
 			if (source.remoteAuthority !== split.remoteAuthority || source.isDisposed || split.isDisposed) {
 				notifications.warn(localize('targetChanged', "터미널 연결이 변경되어 복제를 중단했습니다."));
@@ -170,7 +170,11 @@ registerActiveInstanceAction({
 			if (!config) {
 				await launchSessionFork(split, command);
 			}
-			await verifyFork(split, session, notifications);
+			if ('picker' in session) {
+				notifications.status(localize('selectForkSession', "오른쪽 터미널에서 분기할 Codex 대화를 선택하세요."), { hideAfter: 5000 });
+			} else {
+				await verifyFork(split, session, notifications);
+			}
 		} catch {
 			notifications.warn(localize('forkFailed', "터미널 세션을 복제할 수 없습니다. 터미널 프로세스와 작업 폴더를 확인하세요."));
 		} finally {

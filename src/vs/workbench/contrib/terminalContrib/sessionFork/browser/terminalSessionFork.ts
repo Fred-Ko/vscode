@@ -11,10 +11,17 @@ import type { ITerminalInstance } from '../../../terminal/browser/terminal.js';
 
 type ForkSource = Pick<ITerminalInstance, 'getAgentSession' | 'getInitialCwd' | 'getSpeculativeCwd' | 'capabilities' | 'shellLaunchConfig' | 'processId' | 'isDisposed' | 'exitCode'>;
 
+type ForkTarget = ITerminalAgentSession | { provider: 'codex'; pid: number; cwd: string; picker: true };
+
+export async function resolveForkSession(source: ForkSource): Promise<ITerminalAgentSession | undefined> {
+	const target = await resolveForkTarget(source);
+	return target && 'sessionId' in target ? target : undefined;
+}
+
 /** A remote PTY may not have the launch metadata after a reconnect. Resolve the same
  * terminal in both places and prefer its live session over the original resume request.
  */
-export async function resolveForkSession(source: ForkSource): Promise<ITerminalAgentSession | undefined> {
+export async function resolveForkTarget(source: ForkSource): Promise<ForkTarget | undefined> {
 	const result = await source.getAgentSession(true);
 	if (source.isDisposed || source.exitCode !== undefined) {
 		return undefined;
@@ -44,7 +51,13 @@ export async function resolveForkSession(source: ForkSource): Promise<ITerminalA
 	}
 	const sessionId = agent.resumeTarget?.sessionId ?? requestedSession(agent, source.capabilities.get(TerminalCapability.CommandDetection)?.executingCommand);
 	if (!sessionId) {
-		return undefined;
+		// A shared Codex daemon owns the hooks and writer locks. Never infer a UUID
+		// from another process or use --last, even if there is only one recent thread.
+		if (agent.provider !== 'codex' || agent.resumeTarget || !Number.isSafeInteger(agent.pid) || agent.pid <= 1) {
+			return undefined;
+		}
+		const cwd = agent.forkPickerCwd || await source.getSpeculativeCwd() || await source.getInitialCwd();
+		return cwd?.startsWith('/') && !/[\0\r\n]/.test(cwd) ? { provider: 'codex', pid: agent.pid, cwd, picker: true } : undefined;
 	}
 	const cwd = agent.resumeTarget?.cwd || await source.getSpeculativeCwd() || await source.getInitialCwd();
 	return { provider: agent.provider, pid: agent.pid, sessionId, cwd };
@@ -78,8 +91,9 @@ export function getSessionForkCommand(session: ITerminalAgentSession | ITerminal
 	return session && args ? [session.provider, ...args].join(' ') : undefined;
 }
 
-export function sameSession(a: ITerminalAgentSession, b: ITerminalAgentSession | undefined): boolean {
-	return !!b && a.pid === b.pid && a.provider === b.provider && a.sessionId === b.sessionId && a.cwd === b.cwd;
+export function sameSession(a: ForkTarget, b: ForkTarget | undefined): boolean {
+	return !!b && a.pid === b.pid && a.provider === b.provider && a.cwd === b.cwd &&
+		('picker' in a ? 'picker' in b : 'sessionId' in b && a.sessionId === b.sessionId);
 }
 
 export function isNewSession(source: ITerminalAgentSession, child: ITerminalAgentSession | ITerminalAgentProcess | undefined): boolean {

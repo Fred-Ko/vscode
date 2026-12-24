@@ -13,7 +13,7 @@ import { requestedSession } from '../../../../../../platform/terminal/common/age
 import { TerminalCapabilityStore } from '../../../../../../platform/terminal/common/capabilities/terminalCapabilityStore.js';
 import type { IShellLaunchConfig, ITerminalAgentProcess, ITerminalAgentSession } from '../../../../../../platform/terminal/common/terminal.js';
 import { editSessionHook, manageSessionHook, sessionStartCommand } from '../../browser/agentSessionHooks.js';
-import { directForkLaunch, getSessionForkCommand, isNewSession, launchSessionFork, resolveForkSession, sameSession } from '../../browser/terminalSessionFork.js';
+import { directForkLaunch, getSessionForkCommand, isNewSession, launchSessionFork, resolveForkSession, resolveForkTarget, sameSession } from '../../browser/terminalSessionFork.js';
 
 suite('Terminal Agent Session', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -204,6 +204,23 @@ suite('Terminal Agent Session', () => {
 		assert.ok(!sameSession(session, sameId));
 		assert.strictEqual(directForkLaunch(launch, session), undefined);
 		assert.strictEqual(await resolveForkSession(source(launch, { provider: 'codex', pid: 712 })), undefined);
+	});
+
+	test('shared Codex uses a picker in the foreground cwd only while the same unresolved process is active', async () => {
+		const launch = { executable: '/bin/zsh' };
+		const agent = { provider: 'codex' as const, pid: 712, forkPickerCwd: '/cli/cwd' };
+		const target = await resolveForkTarget(source(launch, agent));
+		assert.deepStrictEqual(target, { provider: 'codex', pid: 712, cwd: '/cli/cwd', picker: true });
+		assert.ok(sameSession(target!, await resolveForkTarget(source(launch, agent))));
+		assert.ok(!sameSession(target!, await resolveForkTarget(source(launch, { ...agent, pid: 713 }))));
+		assert.ok(!sameSession(target!, await resolveForkTarget(source(launch, { ...agent, forkPickerCwd: '/changed' }))));
+		assert.ok(!sameSession(target!, { ...session, pid: 712, cwd: '/cli/cwd' }));
+		assert.strictEqual(await resolveForkSession(source(launch, agent)), undefined);
+		assert.deepStrictEqual(await resolveForkTarget(source(launch, session)), session);
+		assert.deepStrictEqual(await resolveForkTarget(source(launch, { provider: 'codex', pid: 712 })), { ...target, cwd: session.cwd });
+		for (const invalid of [undefined, { ...agent, provider: 'claude' as const }, { ...agent, pid: 0 }, { ...agent, forkPickerCwd: 'relative' }]) {
+			assert.strictEqual(await resolveForkTarget(source(launch, invalid)), undefined);
+		}
 	});
 
 	test('accepts only explicit resume UUIDs from the matching CLI', () => {

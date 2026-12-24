@@ -261,6 +261,9 @@ export class TerminalAgentSessions implements IDisposable {
 			if (sessionId) {
 				return { ...foreground, resumeTarget: { sessionId, cwd: held?.cwd } };
 			}
+			if (held?.cwd) {
+				return { ...foreground, forkPickerCwd: held.cwd };
+			}
 		}
 		return foreground;
 	}
