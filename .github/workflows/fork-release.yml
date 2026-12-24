@@ -143,6 +143,8 @@ jobs:
           pnpm install --frozen-lockfile
       - name: 패키지 회귀 검증
         run: node --test build/lib/test/npmPackage.test.ts
+      - name: 내장 압축 확장 검증
+        run: pnpm --dir extensions/archives run test
       - name: Extension Hub 설치와 업데이트 검증
         run: pnpm --dir extensions/extension-hub run test
       - name: Git Desktop의 스테이징과 무시 규칙 검증
@@ -186,6 +188,9 @@ jobs:
             client='../VSCode-linux-x64/resources/app'
             test -x ../VSCode-linux-x64/bin/code
           fi
+          for file in main.js worker.js 7zz.umd.js 7zz.wasm License.txt unRarLicense.txt; do
+            test -s "$client/extensions/archives/dist/$file"
+          done
           test -s "$client/extensions/extension-hub/dist/main.js"
           test -s "$client/extensions/extension-hub/media/hub.js"
           test -x "$server/node"

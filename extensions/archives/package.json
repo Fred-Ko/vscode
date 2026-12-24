@@ -1,0 +1,40 @@
+{
+  "name": "archives",
+  "displayName": "VSKode Archives",
+  "description": "탐색기에서 파일을 압축하고 압축 파일의 내용을 확인하거나 선택해서 풉니다.",
+  "version": "1.0.0",
+  "publisher": "vscode",
+  "private": true,
+  "license": "MIT",
+  "engines": { "vscode": "^1.152.0" },
+  "categories": ["Other"],
+  "extensionKind": ["workspace"],
+  "main": "./out/main",
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "archives.compress", "title": "Compress…", "category": "Archives" },
+      { "command": "archives.extract", "title": "Extract to New Folder", "category": "Archives" },
+      { "command": "archives.preview", "title": "Preview and Extract…", "category": "Archives" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "archives.compress", "when": "isWorkspaceTrusted && (resourceScheme == file || resourceScheme == vscode-remote)", "group": "4_archives@3" },
+        { "command": "archives.preview", "when": "isWorkspaceTrusted && !explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourceExtname =~ /[.](zip|7z|rar|tar|tgz|gz|xz|bz2|jar|vsix)$/i", "group": "4_archives@1" },
+        { "command": "archives.extract", "when": "isWorkspaceTrusted && !explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote) && resourceExtname =~ /[.](zip|7z|rar|tar|tgz|gz|xz|bz2|jar|vsix)$/i", "group": "4_archives@2" }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "gulp compile-extension:archives",
+    "watch": "gulp watch-extension:archives",
+    "test": "node ../node_modules/typescript/bin/tsc -p . && node --test out/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "24.x",
+    "7z-wasm": "1.2.0"
+  }
+}
